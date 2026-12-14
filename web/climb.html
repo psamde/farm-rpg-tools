@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T350 climb v0.1.112</title>
+<title>T350 climb v0.1.113</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d191b;color:#f1f5ea;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
 main,header{width:min(1160px,94%);margin:auto}header,section,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -20,7 +20,11 @@ details details{background:#102022}#compareResult{margin-top:12px}
 #flowNote .grid>div{background:#192d2e;border-radius:10px;padding:12px}
 #flowNote strong{font-size:20px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(141px,1fr));gap:12px;margin:14px 0}
-.grid input{display:block;width:100%;margin-top:5px;color:white}label{font-size:13px}
+.grid input,.grid select{display:block;width:100%;margin-top:5px;color:white}label{font-size:13px}
+#audit .wrap{margin:12px 0}#audit td,#audit th{padding:6px 12px}
+#audit tfoot{background:#203335;font-weight:650}#audit p{margin-bottom:8px}
+#pieEffect{border-left:3px solid #bde58c;background:#102022;padding:10px 14px;margin-top:12px}
+#pieEffect:empty{display:none}
 #scenarios{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#scenarios button{text-align:left;padding:16px;background:#172b2c;color:inherit}
 #scenarios .active{border:2px solid #bde58c;background:#22392f}#scenarios strong{display:block;font-size:24px}
 #recommendations:empty{display:none}
@@ -44,7 +48,7 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 #summary strong{font-size:23px;display:block}#summary{margin-bottom:20px}footer{margin:24px 0 60px}
 @media(max-width:680px){#scenarios{grid-template-columns:1fr}#scenarios strong{display:inline;font-size:18px;margin-left:10px}#scenarios button{padding:9px}td,th{padding:8px}nav button{font-size:14px;padding:7px}.panel{padding:12px}}
 </style></head>
-<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.112</span></strong>
+<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.113</span></strong>
 <a id="back" href="index.html">Exploration planner</a><button id="save">Export account</button>
 <label class="button">Import account<input type="file" id="load" accept=".json" hidden></label></header>
 <main>
@@ -56,12 +60,17 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 <small>Calculate finds the lowest estimated gold cost for each timeline. Leave the budget blank to see full production targets. Enter 0 to skip silver upgrades.</small></div>
 <div role="status" id="status"></div>
 <div id="scenarios"></div>
+<details id="audit" hidden open>
+<summary id="auditSummary">Gold &amp; exploration</summary>
+<div id="auditBody"></div>
+<div id="pieEffect" role="status"></div>
+</details>
 <div id="recommendations" class="panel"></div>
 <details id="energy"><summary>Whispering Creek, stamina &amp; Apple Cider</summary>
 <div class="line" id="energyFlags"></div>
 <small>Exploring Effectiveness (EE) is the displayed value after Sprint Shoes. The default applies across standard zones unless overridden below. Wanderer reduces both stamina costs. Neigh saves another 20% on Cider only.</small>
 <div class="grid" id="energyFields"></div>
-<small>Enter only daily stamina you can use beyond fruit, OJ and initial reserves. Manual taps start at zero. Blank Cider limit allows unlimited use. Set a limit or market price to zero to disable that method or purchase. Enter owned fruit, Cider and OJ under Supplies.</small>
+<small>Orchard and Creek fruit already feed Cider and OJ crafting. Extra drinks are daily supplies from other sources and also appear in Supplies. Keep pie stamina separate from other stamina. Pie cost is excluded. Manual taps start at zero. Blank Cider limit allows unlimited use. Set a limit or market price to zero to disable that method or purchase. Enter starting stock under Supplies.</small>
 <details><summary>EE by location</summary><div id="zoneFields" class="grid"></div></details>
 <div id="energyPreview"></div>
 <button id="energySolve" class="active">Apply and recalculate</button>
@@ -91,10 +100,10 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 <section><input type="search" id="search" placeholder="Find an item or place" aria-label="Filter list"><select id="filter" aria-label="Mastery filter"><option>Unfinished</option><option>All items</option><option>Missing counts</option><option>Juice only</option></select><button id="csv">Download table</button></section>
 <p id="note"></p><div id="flowNote"></div><div class="wrap" id="results"></div>
 <footer><p class="warn">Planning estimates only. Gold covers AP, Large Nets, Pumpkin Juice, Cider and Orange Juice purchases. Review unpriced work before spending.</p>
-<small>Uses the supplied 301–350 list and the September 2026 Buddy Farm catalog. Expected drops assume Iron Depot, Runecube, unfrozen nets and normal locations. Edit access above. Trades assume unlimited availability at entered prices. Daily figures are averages over the whole climb. Upgrade costs use groups of levels and estimated price increases. Check your next upgrade price in game. Inventory limits, Tower silver and AK, milestone timing, meal upkeep and playtime are outside this model. Check actual mastery before applying juice. Changes save in this browser when storage is available. Export a backup before moving files.</small></footer>
+<small>Uses the supplied 301–350 list and the September 2026 Buddy Farm catalog. Expected drops assume Iron Depot, Runecube, unfrozen nets and normal locations. Edit access above. Trades assume unlimited availability at entered prices. Daily figures are averages over the whole climb. Upgrade costs use groups of levels and estimated price increases. Check your next upgrade price in game. Only antler collections model inventory space. Tower silver and AK, milestone timing, meal upkeep and playtime are outside this model. Check actual mastery before applying juice. Changes save in this browser when storage is available. Export a backup before moving files.</small></footer>
 </main>
 <!--private-->
-<script src="vendor/highs/highs.js?v=0.1.112"></script>
-<script src="climb-model.js?v=0.1.112"></script>
-<script src="climb.js?v=0.1.112"></script>
+<script src="vendor/highs/highs.js?v=0.1.113"></script>
+<script src="climb-model.js?v=0.1.113"></script>
+<script src="climb.js?v=0.1.113"></script>
 </body></html>

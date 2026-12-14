@@ -1,3 +1,9 @@
+// The noon bonus is calculated on gross production, before either inventory cap.
+function antlerCollections(f) {
+  const raw=f.antlers||0,cap=f.antlerCap??Infinity;
+  const reset=Math.min(raw,cap),noon=Math.min(Math.floor(raw*(f.raptor||0)/100),cap);
+  return {reset,noon,total:reset+noon};
+}
 // Daily reset production plus noon artifact bonuses. Keep ingredient units
 // separate from finished consumables, which have their own balance rows.
 function farmOutput(s) {
@@ -6,9 +12,8 @@ function farmOutput(s) {
     const reset=Math.floor((trees||0)*(100+(f.forester||0))/100);
     return reset+Math.floor(reset*(f.shaker||0)/100);
   }
-  const antlers=Math.min(f.antlers||0,f.antlerCap??Infinity);
   const daily={Lemon:fruit(f.trees),Apple:fruit(f.appleTrees),Orange:fruit(f.orangeTrees),
-    Antler:antlers+Math.floor(antlers*(f.raptor||0)/100),
+    Antler:antlerCollections(f).total,
     Wood:saw*(f.wood||0),Board:saw*(f.board||0),Oak:saw*(f.oak||0),
     Steel:24*(f.steel??3*(f.wire||0)),'Steel Wire':24*(f.wire||0),Straw:144*(f.straw||0),
     Stone:144*(f.stone||0),Sandstone:144*(f.stone||0),'Arnold Palmer':f.apDay||0,'Large Net':f.lnDay||0};
@@ -19,13 +24,29 @@ function farmOutput(s) {
       daily.Straw*yieldRate**2/12)*yieldRate**2/25};
 }
 const energyDefaults={enabled:true,cinnamon:true,neigh:false,wanderer:33,
-  stamina:0,perDay:0,taps:0,ee:1,ciderPrice:12.5,ojPrice:5};
+  stamina:0,perDay:0,pieDaily:0,taps:0,ee:1,ciderPrice:12.5,ojPrice:5};
 
 function explorationYields(energy,ee,baseRate) {
   const rolls=Math.round((1000+10*ee)*(energy.cinnamon?1.25:1));
   const cost=1-energy.wanderer/100;
   return {rolls,ciderDrops:rolls*.4,ciderCost:rolls*cost*(energy.neigh?.8:1),
     tapDrops:ee*baseRate,tapCost:ee*cost};
+}
+
+// Gross capacity at the selected EE. Drinks and material costs are only
+// allocated in the full solve, which can choose a different mix of zones.
+function ciderCapacity(e,ee,stamina,drops) {
+  const y=explorationYields(e,ee,.4);
+  const ciders=Math.min(e.ciders??Infinity,stamina/y.ciderCost);
+  return {ciders,rolls:ciders*y.rolls,drops:ciders*y.ciderDrops,ap:ciders*y.ciderDrops/drops};
+}
+
+function spendingReport(actions) {
+  return ['AP','LN','PJ','Apple Cider','Orange Juice'].map(name=>{
+    const purchase=actions.find(a=>a.kind==='Purchase'&&a.name===name);
+    const {q=0,cost=0}=purchase||{};
+    return {name,q,gold:q*cost};
+  });
 }
 
 // Each fruit is a physical item. Eating an apple, crafting Cider and crafting
@@ -35,7 +56,7 @@ function addExploration(data,s,days,variable,row) {
   const e={...energyDefaults,...s.energy};
   const enabled=e.enabled && ids['Apple Cider'] && ids['Orange Juice'];
   if(enabled) {
-    row('stamina',-(e.stamina+e.perDay*days));
+    row('stamina',-(e.stamina+(e.perDay+e.pieDaily)*days));
     if(e.taps) row('taps',-e.taps*days);
     if(e.ciders!=null) row('ciders',-e.ciders*days);
     variable('Eat','Apple',0,null,{[ids.Apple]:-1,stamina:15});
@@ -54,7 +75,6 @@ function addExploration(data,s,days,variable,row) {
       variable(method,name,0.0000001,null,flows,true);
     }
     route(kind,kind==='AP'?s.drops:s.catches,{[kind]:-1});
-    // Swamp has no standard drop rate in the catalog.
     if(!enabled || kind!=='AP' || !baseRate) continue;
     const y=explorationYields(e,s.effectiveness?.[name]??e.ee,baseRate);
     if(e.ciders!==0) route('Cider',y.ciderDrops,{[ids['Apple Cider']]:-1,
@@ -74,7 +94,17 @@ function creekReport(data,s,actions) {
     if(['Apple','Orange','Lemon'].includes(name)) fruit[name]=total(creek,a=>a.flows[id]||0);
   }
   const spend=a=>Math.max(0,-(a.flows.stamina||0));
+  const e={...energyDefaults,...s.energy};
+  let rolls=0,drops=0;
+  for(const a of actions) {
+    if(a.kind!=='Cider'&&a.kind!=='Tap') continue;
+    const ee=s.effectiveness?.[a.name]??e.ee;
+    const y=explorationYields(e,ee,data.routes.find(r=>r[0]===a.name&&r[1]==='AP')[3]);
+    rolls+=a.q*(a.kind==='Cider'?y.rolls:ee);
+    drops+=a.q*(a.kind==='Cider'?y.ciderDrops:y.tapDrops);
+  }
   return {ap:route('AP'),cider:route('Cider'),taps:route('Tap'),fruit,
+    rolls,drops,apEquivalent:drops/s.drops,
     potentialAP:(fruit.Lemon||0)*s.craft**2/120,
     creekCost:total(creek,spend),staminaUsed:total(actions,spend),
     eaten:use('Eat','Apple'),drunk:use('Drink','Orange Juice'),
@@ -91,11 +121,12 @@ const productionLines=[
   ['oak','Oak','/ hr',1500000],['wood','Wood','/ hr',1000],['board','Board','/ hr',1500],
   ['steel','Steel','/ hr',300000],['straw','Straw','/ 10 min',10000],['stone','Stone','/ 10 min',15000],
   ['trees','Lemon','trees',1000],['appleTrees','Apple','trees',1000],['orangeTrees','Orange','trees',1000],
-  ['antlers','Antler','/ reset',0]
+  ['antlers','Antler','gross / reset',0]
 ];
 function upgradeBill(line,target) {
-  const extra=Math.max(0,target-line.start);
-  return line.slope*extra*(line.start+(extra+1)/2)/1e12;
+  const start=Math.ceil(line.start/line.boost);
+  const extra=Math.max(0,Math.ceil(target/line.boost)-start);
+  return line.slope*extra*(start+(extra+1)/2)/1e12;
 }
 function prepareFarm(s,days) {
   const current=s.farm||{}, pins=s.targets?.[days]||{};
@@ -106,15 +137,16 @@ function prepareFarm(s,days) {
   const steel=current.steel??3*(current.wire||0);
   const wire=current.wire??Math.floor(steel/3);
   const lines=productionLines.map(([key,name,unit,slope])=>{
-    const start=key==='steel'?steel:key==='antlers'?
-      Math.min(current.antlers||0,current.antlerCap??Infinity):current[key]||0;
+    const boost=key==='oak'?current.oakBoost||1:1;
+    const existing=key==='steel'?steel:current[key]||0;
+    const start=Math.ceil(existing/boost)*boost;
     const pinned=auto && pins[key]!=null;
-    const target=pinned?pins[key]:start;
+    const target=pinned?Math.ceil(pins[key]/boost)*boost:start;
     farm[key]=target;
     const max=unit==='trees'?Math.max(start,current.treeCap??6000):
-      key==='antlers'&&current.antlerCap!=null?Math.max(start,current.antlerCap):Infinity;
-    const step=key==='steel'?3:key==='antlers'?10:unit==='trees'?Math.min(max-start,100):1;
-    return {key,name,unit,slope,start,pinned,target,step,max};
+      key==='antlers'&&current.antlerCap!=null?Math.max(start,Math.ceil(current.antlerCap*100/(current.raptor||100))):Infinity;
+    const step=key==='steel'?3:key==='antlers'?10:unit==='trees'?Math.min(max-start,100):boost;
+    return {key,name,unit,slope,start,pinned,target,step,max,boost};
   });
   farm.wire=Math.max(0,wire+Math.floor((farm.steel-steel)/3));
   const fixed=lines.reduce((n,l)=>n+upgradeBill(l,l.target),0);
@@ -138,24 +170,25 @@ function addProduction(plan,days,ids,variable,row,rows,integers) {
     if(!auto && (l.unit==='trees'||l.key==='antlers')) continue;
     const {name,key,step,start,max,slope}=l;
     const isFruit=l.unit==='trees';
-    const inc={...farm,[key]:isFruit?max:start+step};
+    const byCollection=key==='antlers'&&Number.isFinite(max);
+    const inc={...farm,[key]:isFruit||byCollection?max:start+step};
     if(key==='steel') inc.wire++;
     const next=farmOutput({farm:inc,craft:1}).daily;
     const flows={};
-    // For unconstrained orchards use fruit/day as the continuous variable.
-    // Recover the smallest whole tree count after both daily bonuses round down.
-    const byFruit=isFruit&&!limited;
-    const count=byFruit?next[name]-initial[name]:Math.floor((max-start)/step);
+    // Solve for usable output when reset and noon have distinct caps, then
+    // recover the minimum gross rate that supplies the requested daily total.
+    const byOutput=byCollection||(isFruit&&!limited);
+    const count=byOutput?next[name]-initial[name]:Math.floor((max-start)/step);
     if(!count) continue;
     for(const n of Object.keys(initial)) {
       if(next[n]<=initial[n]) continue;
       const increase=isFruit?Math.floor((next[n]-initial[n])*step/(max-start)):next[n]-initial[n];
-      flows[ids[n]]=(byFruit?1:increase)*days;
+      flows[ids[n]]=(byOutput?1:increase)*days;
     }
-    const v=variable('Upgrade',name,(byFruit?1:step)*0.00001,Number.isFinite(count)?count:null,flows,true);
+    const v=variable('Upgrade',name,(byOutput?1:step)*0.00001,Number.isFinite(count)?count:null,flows,true);
     l.variable=v;
-    if(byFruit) {
-      l.initialFruit=initial[name];
+    if(byOutput) {
+      l.initialOutput=initial[name];
       continue;
     }
     if(limited && slope) integers.push(v);
@@ -167,7 +200,8 @@ function addProduction(plan,days,ids,variable,row,rows,integers) {
     for(let i=0;from<count;i++) {
       const to=Math.min(count,i===55?Infinity:from+Math.ceil(1.35**i));
       const size=to-from;
-      const price=slope*step*(start+from*step+((Number.isFinite(size)?size:1)*step+1)/2)/1e9;
+      const paidStep=step/l.boost;
+      const price=slope*paidStep*(start/l.boost+from*paidStep+((Number.isFinite(size)?size:1)*paidStep+1)/2)/1e9;
       const seg=variable('Cost',name,price/1000,Number.isFinite(size)?size:null,
         limited?{silver:-price}:{});
       rows.get(keyRow).terms.push([1,seg]);
@@ -181,9 +215,9 @@ function farmTargets(plan,amount) {
   const targets={...farm}, upgrades={};
   let silver=0;
   for(const l of lines) {
-    if(l.initialFruit!=null) {
+    if(l.initialOutput!=null) {
       let lo=l.start,hi=l.max;
-      const need=l.initialFruit+amount(l.variable)-1e-7;
+      const need=l.initialOutput+amount(l.variable)-1e-7;
       while(lo<hi) {
         const mid=Math.floor((lo+hi)/2);
         const output=farmOutput({farm:{...farm,[l.key]:mid},craft:1});
@@ -387,15 +421,16 @@ function solveClimb(highs, data, s, days) {
   }
   const actions=vars.map(v=>({...v,q:amount(v.id)})).filter(v=>v.q>1e-6 && !['Juice','Cost'].includes(v.kind));
   const sum=(kind,fn)=>actions.filter(a=>a.kind===kind).reduce((n,a)=>n+fn(a),0);
-  const gold=sum('Purchase',a=>a.cost*a.q);
+  const spending=spendingReport(actions);
+  const gold=spending.reduce((n,a)=>n+a.gold,0);
   const handling=sum('Trade',a=>a.q/s.mailbox);
   const other=['Grow','Other'].reduce((n,k)=>n+sum(k,a=>a.q*(s.values[a.name]||0)/1000),0);
   const production=farmTargets(plant,amount);
   const bucks=sum('Borgen',a=>a.q*s.farm.bagPrice);
   const score=gold+handling*s.tu+other+bucks*(s.farm?.buckGold||0);
   const creek=creekReport(data,s,actions);
-  return {days,goals,actions,gold,handling,other,score,...production,bucks,creek,
+  return {days,goals,actions,gold,spending,handling,other,score,...production,bucks,creek,
     cider:sum('Cider',a=>a.q),taps:sum('Tap',a=>a.q),ap:sum('AP',a=>a.q),ln:sum('LN',a=>a.q),
     trade:sum('Trade',a=>-a.flows.AP*a.q),pj:goals.reduce((n,g)=>n+g.pj,0)};
 }
-if (typeof module!=='undefined') module.exports={climbDays,recommendClimb,prepareFarm,juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields};
+if (typeof module!=='undefined') module.exports={climbDays,recommendClimb,prepareFarm,juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields,ciderCapacity,antlerCollections};

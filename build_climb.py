@@ -47,8 +47,11 @@ def dataset():
         assert abs(total - (loc['base_drop_rate'] or 1)) < .001, (key,total)
         drops = {k:v/total for k,v in rates.items() if k in needed}
         if drops:
+            # The Swamp snapshot stores normalized item shares. The Library's
+            # Zone Drop Rates gives the separate manual discovery rate.
+            base = .4 if key=='explore:22' else loc['base_drop_rate']
             routes.append([loc['name'], 'AP' if loc['kind']=='explore' else 'LN',
-                           drops,loc['base_drop_rate']])
+                           drops,base])
     pets = {}
     for source in c['sources'].values():
         if source['kind']=='pet' and source['item_id'] in needed:
@@ -63,7 +66,7 @@ def dataset():
                 pets={k:sorted(v) for k,v in sorted(pets.items())})
 
 
-def personal(path):
+def personal(path, profile=None):
     data = dataset()
     with zipfile.ZipFile(path) as z:
         def read(name):
@@ -83,6 +86,10 @@ def personal(path):
                      drops=a['ap_items_with_chowder'], catches=a['ln_catches_with_sps'],
                      mailbox=a['mailbox_capacity'], date=a['snapshot_date'], floor=a['current_tower'],
                      earlier={r['item']:int(r['observed_mastery']) for r in rows('assumed_pre300')})
+    if profile:
+        extras=json.loads(Path(profile).read_text('utf-8-sig'))
+        for key in ('farm','energy'):
+            state[key].update(extras.get(key,{}))
     wasm = base64.b64encode((WEB/'vendor/highs/highs.wasm').read_bytes()).decode()
     payload = json.dumps([data,state,wasm]).replace('<',r'\u003c')
     html = (WEB/'climb.html').read_text('utf8')
@@ -98,4 +105,4 @@ def personal(path):
 
 
 if __name__ == '__main__':
-    personal(sys.argv[1])
+    personal(*sys.argv[1:])

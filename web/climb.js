@@ -7,10 +7,10 @@ const farmSections=[
     {claimed:'Collected through floor'}],
   ['Existing buildings',
    'These optional starting rates determine upgrade cost and savings. Blank Steel estimates 3 × Wire. Other missing starting rates count as zero. Hickory gives 20% extra every 10 minutes. Blank assumes no meal in your baseline and up to 24 h/day in recommendations.',
-   {oak:'Oak / hr',wood:'Wood / hr',board:'Board / hr',hickory:'Hickory hours / day',steel:'Steel / hr',wire:'Steel Wire / hr',straw:'Straw / 10 min',stone:'Stone / 10 min'}],
+   {oak:'Effective Oak / hr',oakBoost:'Oak Boost perks',wood:'Wood / hr',board:'Board / hr',hickory:'Hickory hours / day',steel:'Steel / hr',wire:'Steel Wire / hr',straw:'Straw / 10 min',stone:'Stone / 10 min'}],
   ['Orchard & Raptor Pen',
-   'Use reset antlers before the noon bonus. Forester adds 5, 10, 5 and 10 percentage points. Tree Shaker and the T160 artifact each add 10% at noon. Default bonus values assume all perks. Enter only extra finished drinks and nets here.',
-   {trees:'Lemon trees',appleTrees:'Apple trees',orangeTrees:'Orange trees',treeCap:'Max trees per fruit',forester:'Forester %',shaker:'Tree Shaker %',antlers:'Reset antlers',antlerCap:'Max usable per reset',raptor:'Noon antlers %',apDay:'Extra AP / day',lnDay:'Extra LN / day'}],
+   'Use gross antler production before inventory limits. The T160 bonus uses gross output too. Each collection assumes the same free space. Forester adds up to 30% and Tree Shaker adds 10% at noon. Enter only extra finished drinks and nets here.',
+   {trees:'Lemon trees',appleTrees:'Apple trees',orangeTrees:'Orange trees',treeCap:'Max trees per fruit',forester:'Forester %',shaker:'Tree Shaker %',antlers:'Gross reset antlers',antlerCap:'Space per collection',raptor:'Noon antlers %',apDay:'Extra AP / day',lnDay:'Extra LN / day'}],
   ["Re’taw Pail · Borgen Mercantile",
    "Use spendable Bucks and the current price of one Bag of Re’taw. Leave the price blank to disable buying. The catalog range is 10–3,000 per bag. The default uses the minimum. Enter an observed average if known. Each Frozen Chest 01 contributes 10.",
    {bucks:'Bucks available',bagPrice:'Bucks / bag',bagYield:'Re’taw / bag',buckGold:'Gold value / Buck',frozen:'Frozen Chests to open'}],
@@ -18,10 +18,10 @@ const farmSections=[
    'Use totals reserved separately from Supplies. The well shares daily wishes across Runestone 03 (⅓), 05 (¼) and Spoons for Canoes (⅓). Grab Bag 04 gives 1–2 per bag. Add dragon levels below. The T343 Runestone reward comes too late for T331.',
    {grab:'Grab Bag 04 count',grabYield:'RS04 / bag',presents:'Bag of Presents 01',wishes:'Wishes / day',rs3:'RS03 available',rs5:'RS05 available',spoons:'Spoons reserved'}]
 ];
-const farmDefaults={claimed:300,forester:30,shaker:10,raptor:10,bagYield:10,grabYield:1,treeCap:6000};
+const farmDefaults={claimed:300,forester:30,shaker:10,raptor:10,bagYield:10,grabYield:1,treeCap:6000,oakBoost:4};
 const maxima={claimed:350,forester:30,shaker:10,raptor:10,hickory:24,bagYield:3000,grabYield:2,cap:126,wanderer:33,treeCap:6000};
 const energyFlags={enabled:'Allow stamina routes',cinnamon:'Cinnamon Sticks',neigh:'Neigh'};
-const energyFields={ee:'Base EE for all zones',wanderer:'Wanderer %',stamina:'Stamina on hand',perDay:'Other stamina / day',
+const energyFields={ee:'Base EE for all zones',wanderer:'Wanderer %',stamina:'Stamina on hand',pieDaily:'Pie stamina / day',perDay:'Other stamina / day',
   taps:'Max manual taps / day',ciders:'Max Ciders / day',ojPrice:'Gold / 1k OJ',ciderPrice:'Gold / 1k Ciders'};
 const precise=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
 function setupEnergy(raw,next) {
@@ -36,17 +36,23 @@ function setupEnergy(raw,next) {
   el('energyFlags').innerHTML=Object.entries(energyFlags).map(([id,label])=>
     '<label><input type="checkbox" data-group="flag" data-id="'+id+'" '+(e[id]?'checked':'')+'> '+label+'</label>').join('');
   el('energyFields').innerHTML=Object.entries(energyFields).map(([id,label])=>
-    '<label>'+label+field(id,e[id],'energy')+'</label>').join('');
+    '<label>'+label+field(id,e[id],'energy')+'</label>').join('')+
+    ['Apple Cider','Orange Juice'].map(name=>'<label>Extra '+name+' / day'+field(name,next.daily[name],'daily')+'</label>').join('');
   el('zoneFields').innerHTML=data.routes.filter(([,kind,,rate])=>kind==='AP'&&rate).map(([name])=>
     '<label>'+safe(name)+field(name,next.effectiveness[name],'effectiveness')+'</label>').join('');
 }
 function previewEnergy() {
+  for(const input of el('energyFields').querySelectorAll('[data-group="daily"]')) input.value=state.daily[input.dataset.id]??'';
   const [name,,rates,base]=data.routes.find(r=>r[0]==='Whispering Creek');
   const e=state.energy, ee=state.effectiveness[name]??e.ee;
   const y=explorationYields(e,ee,base);
   const batch=Object.fromEntries(Object.entries(rates).map(([id,v])=>[data.items[id][0],v*state.drops*1000]));
   const lemonade=batch.Lemon*state.craft/6;
-  el('energyPreview').innerHTML='<h2>Expected fruit from 1,000 AP in the Creek</h2><p>'+
+  const potential=ciderCapacity(e,ee,e.pieDaily,state.drops);
+  el('energyPreview').innerHTML=(e.enabled&&e.pieDaily?'<h2>Daily pie stamina at Creek EE '+ee+'</h2><p>With '+fmt(potential.ciders)+
+    ' Ciders available and your daily limit, expect <b>'+fmt(potential.rolls)+' rolls</b> and '+fmt(potential.drops)+' drops, equivalent to '+
+    precise(potential.ap)+' AP. Every 1,000 OJ adds 100,000 stamina, worth up to '+precise(100000/y.ciderCost*y.ciderDrops/state.drops)+
+    ' AP if you have enough extra Cider capacity.</p>':'')+'<h2>Expected fruit from 1,000 AP in the Creek</h2><p>'+
     fmt(batch.Lemon)+' lemons → '+fmt(lemonade)+' Lemonade → up to <b>'+precise(lemonade*state.craft/20)+' AP</b> with bottles and tea. '+
     fmt(batch.Apple)+' apples and '+fmt(batch.Orange)+' oranges could supply <b>'+fmt(batch.Apple*15+batch.Orange*state.craft/6*100)+
     ' stamina</b> if all apples are eaten and all oranges become OJ. Fruit used for Cider reduces that amount.</p>'+
@@ -54,6 +60,7 @@ function previewEnergy() {
 }
 function setupFarm(raw,next) {
   next.farm={...farmDefaults,...raw.farm};
+  if(![1,2,4].includes(next.farm.oakBoost)) throw Error('Invalid Oak Boost multiplier.');
   next.targets={};
   for(const days of climbDays) {
     const pins=next.targets[days]={...raw.targets?.[days]};
@@ -70,8 +77,10 @@ function setupFarm(raw,next) {
     if(!Number.isFinite(n)||n<0||n>(maxima[id]??1e12)) throw Error('Invalid '+id);
   }
   el('budget').value=next.farm.budget??'';
+  const boosts='<select data-group="farm" data-id="oakBoost">'+[1,2,4].map(n=>
+    '<option value="'+n+'" '+(n===next.farm.oakBoost?'selected':'')+'>'+n+'×</option>').join('')+'</select>';
   el('farmFields').innerHTML=farmSections.map(([title,note,fields])=>'<h2>'+title+'</h2><small>'+note+'</small><div class="grid">'+
-    Object.entries(fields).map(([id,label])=>'<label>'+label+field(id,next.farm[id],'farm')+'</label>').join('')+'</div>').join('');
+    Object.entries(fields).map(([id,label])=>'<label>'+label+(id==='oakBoost'?boosts:field(id,next.farm[id],'farm'))+'</label>').join('')+'</div>').join('');
   const priority=['Seal L6','Blue Dragon L1','Green Dragon L1','Fox L3','Hummingbird L6'];
   const pets=[...new Set([...priority,...Object.keys(data.pets)])];
   const owned=[...new Set(pets.map(p=>p.replace(/ L\d+$/,'')))];
@@ -83,9 +92,12 @@ function setupFarm(raw,next) {
 }
 function previewFarm() {
   const {daily,ap,ln,netWood,netStraw,netLimited}=farmOutput(state);
+  const a=antlerCollections(state.farm);
   el('farmPreview').innerHTML=['Oak','Wood','Board','Steel','Steel Wire','Straw','Lemon','Apple','Orange','Antler'].map(name=>
     '<span>'+name+' <b>'+fmt(daily[name])+'</b>/day</span>').join('')+
+    '<small>'+fmt((state.farm.oak||0)/state.farm.oakBoost)+' paid Oak levels × '+state.farm.oakBoost+' before Hickory. Antlers · '+fmt(a.reset)+' reset + '+fmt(a.noon)+' noon = '+fmt(a.total)+'/day before exploring.</small>'+
     '<small>Daily ingredient ceilings before other uses · '+Math.floor(ap)+' AP from lemons · '+Math.floor(ln)+' LN from antlers, requiring '+fmt(netWood)+' Wood and '+fmt(netStraw)+' Straw. Own Wood and Straw cover '+Math.floor(netLimited)+' LN. Other ingredients and shared drops enter the full solve.</small>';
+  el('audit').hidden=true;
   el('compareResult').innerHTML='';
   el('recommendations').innerHTML='';
   el('comparison').hidden=true;
@@ -106,7 +118,10 @@ function showTargets(p) {
   const row=(key,name,unit,start,target,daily,cost,detail='')=>'<tr><td>'+name+' <small>'+unit+'</small></td><td><b>'+
     (p.infeasible?'—':precise(target))+'</b>'+(!p.infeasible&&detail?'<small>'+detail+'</small>':'')+'</td><td>'+control(key,name)+
     '</td><td>'+precise(start)+'</td><td>'+(daily!=null?fmt(daily):'—')+'</td><td>'+silverText(cost)+'</td></tr>';
+  const a=antlerCollections(p.targets||state.farm);
   const entries=lines.map(l=>row(l.key,l.name,l.unit,l.start,l.target,l.daily,l.silver,
+    l.key==='oak'?fmt(l.target/l.boost)+' paid × '+l.boost:
+    l.key==='antlers'?fmt(a.reset)+' reset + '+fmt(a.noon)+' noon':
     l.key==='steel'?'Wire '+fmt(p.targets?.wire||0)+'/hr':l.key==='stone'?'Plus equal Sandstone':'')).join('');
   const head='<div class="line"><h2>'+p.days+'-day production targets</h2><b>'+savings(p)+'</b></div>';
   let summary='<p class="warn">'+(p.error||'No plan fits these limits. Adjust your manual limits or overrides.')+'</p>';
@@ -117,11 +132,11 @@ function showTargets(p) {
       ['Craft LN / day',fmt((ln?.q||0)*state.craft/p.days)]];
     summary='<div class="grid">'+stats.map(([label,n])=>'<div><small>'+label+'</small><strong>'+n+'</strong></div>').join('')+'</div>'+
       '<small>Savings compare purchase gold against the recorded farm. Missing rates start at zero except linked Steelworks output. Targets assume day-one upgrades, orchard access and '+precise(p.targets.hickory)+' h/day of Hickory without a meal cost.</small>';
-    if(p.targets.antlers>(state.farm.antlers||0)) summary+='<p class="warn">This plan needs '+fmt(p.targets.antlers)+' usable antlers at reset, about '+fmt(p.targets.antlers/10)+' combined raptor levels. Check inventory space. The silver estimate excludes raptor capacity.</p>';
+    if(p.targets.antlers>(state.farm.antlers||0)) summary+='<p class="warn">This plan needs '+fmt(p.targets.antlers)+' gross antlers at reset, about '+fmt(p.targets.antlers/10)+' combined raptor levels. The silver estimate excludes raptor capacity.</p>';
   }
   const recorded=lines.find(l=>l.key==='antlers').start;
   panel.innerHTML=head+summary+
-    '<details open><summary>Production rates and overrides</summary><p>Set a total for this timeline or leave it on Auto. Steel sets Wire at one extra Wire per three Steel. The other rates adjust independently.</p>'+
+    '<details open><summary>Production rates and overrides</summary><p>Set a total for this timeline or leave it on Auto. Oak is the hourly rate after perks, before Hickory. Targets round up to a paid level. Each three Steel add one Wire.</p>'+
     '<div class="wrap"><table><thead><tr><th>Production</th><th>Target</th><th>Override</th><th>Starting</th><th>Output / day</th><th>Silver</th></tr></thead><tbody>'+
     entries+row('hickory','Hickory','hours / day',state.farm.hickory||0,p.targets?.hickory,null,0)+
     '</tbody></table></div><section style="margin-top:14px"><button class="active" data-apply="apply">Apply to '+p.days+' days</button>'+
@@ -149,7 +164,7 @@ el('recommendations').addEventListener('click',async event=>{
   const index=chosen, prior=plans[index],days=prior.days;
   const pins=mode==='clear'?{}:readTargets();
   if(!pins) return;
-  if(mode==='antlers') pins.antlers=Math.min(state.farm.antlers||0,state.farm.antlerCap??Infinity);
+  if(mode==='antlers') pins.antlers=state.farm.antlers||0;
   const next={...state,targets:{...state.targets,[days]:pins}};
   const snapshot=state;
   el('pinStatus').textContent='Optimizing '+days+' days…';
@@ -255,7 +270,7 @@ async function compareFarm(energyMode=false) {
       ...(energyMode?['All Cider','Stamina spent']:['Silver T','Base production upgrades'])];
     target.innerHTML='<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
       rows.map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
-      (canoe?'<p>Before pet credit, 0 PJ for Canoe takes '+fmt(crafts)+' crafts, '+fmt(total)+' Oak and '+fmt(crafts*10)+' Blue Gel. Sawmill alone would need '+fmt(total/base.days/farmOutput({...state,farm:base.targets}).saw)+' base Oak/hr for Canoe alone. Other recipes also use Oak.</p>':'')+
+      (canoe?'<p>Before pet credit, 0 PJ for Canoe takes '+fmt(crafts)+' crafts, '+fmt(total)+' Oak and '+fmt(crafts*10)+' Blue Gel. Sawmill alone would need '+fmt(total/base.days/farmOutput({...state,farm:base.targets}).saw)+' effective Oak/hr before Hickory for Canoe alone. Other recipes also use Oak.</p>':'')+
       (energyMode?'<small>EE examples apply the same effectiveness everywhere with Cinnamon Sticks and Neigh. Your tap and Cider limits still apply. The model can spend Creek fruit in other zones. Equal-cost routes can split AP and Cider differently.</small>':
       '<small>24 h assumes continuous Hickory without a meal cost. Scroll right for proposed upgrades. Compare the selected plan’s ingredient flows under Oak & Gel.</small>');
   } catch(e) {target.textContent=e.message;}
@@ -280,6 +295,22 @@ function field(id,value,group='settings') {
   return '<input type="number" aria-label="'+safe(id+' '+group)+'" data-group="'+group+'" data-id="'+safe(id)+'" min="'+min+'" max="'+(maxima[id]??1e12)+'" step="'+step+'" value="'+safe(value??'')+'" placeholder="—" '+(required?'required':'')+'>';
 }
 function configure(raw) {
+  // Carry the private profile corrections into an older local save once.
+  // An existing daily stamina entry equal to the pie ration already includes it.
+  const profile=window.personal?.[1];
+  if(profile?.farm?.oakBoost&&raw.date===profile.date&&raw.farm?.oakBoost==null) {
+    const {oakBoost,antlers,antlerCap,raptor}=profile.farm;
+    const farm={...raw.farm,oakBoost};
+    if(antlers!=null) farm.antlers=Math.max(farm.antlers||0,antlers);
+    if(antlerCap!=null) farm.antlerCap=antlerCap;
+    if(raptor!=null) farm.raptor=raptor;
+    const energy={...raw.energy};
+    if(energy.pieDaily==null&&profile.energy?.pieDaily) {
+      energy.pieDaily=profile.energy.pieDaily;
+      if(energy.perDay===energy.pieDaily) energy.perDay=0;
+    }
+    raw={...raw,farm,energy};
+  }
   const next={};
   for(const [id,[,value]] of Object.entries(defaults)) {
     const n=raw[id]??value;
@@ -430,7 +461,7 @@ function render() {
     return table(['Task','Source','Per day','Total','Valuation'],list(['Grow','Other','Passive','AP','LN','Tap','Cider','Eat','Drink']).map(a=>[a.name,a.kind,fmt(a.q/days),fmt(a.q),['Grow','Other'].includes(a.kind)?(state.values[a.name]?fmt(state.values[a.name]*a.q/1000)+' g':'Unpriced'):'—']));
   }
   if(tab==='Routes') {
-    note('Each row produces the listed drops together. Tap means manual exploration. Stamina is the average cost after perks. Sinking Swamp stays AP-only because its normal drop rate is unavailable.');
+    note('Each row produces the listed drops together. Tap means manual exploration. Stamina is the average cost after perks. Cider uses a 40% drop rate. Manual exploration uses the zone rate.');
     return table(['Location','Use','Total','Per day','Stamina','Expected drops'],list(['AP','LN','Cider','Tap']).map(a=>[a.name,a.kind,fmt(a.q),fmt(a.q/days),fmt(-(a.flows.stamina||0)*a.q),{html:'<div style="white-space:normal;min-width:260px;text-align:left">'+safe(drops(a))+'</div>',value:drops(a)}]));
   }
   function drops(a) {return Object.entries(a.flows).filter(([,v])=>v>0).map(([k,v])=>data.items[k][0]+' '+fmt(v*a.q)).join(', ');}
@@ -441,8 +472,70 @@ function render() {
   note('AP purchases include trade payments. Handling estimate '+fmt(plan.handling)+' TU. Manual work value '+fmt(plan.other)+' gold. Both affect allocation separately from purchase gold.');
   table(['Item','Source','Quantity','Payment'],list(['Purchase','Trade']).map(a=>[a.name,a.kind,fmt(a.q),a.kind==='Purchase'?fmt(a.q*a.cost)+' gold':fmt(-a.flows.AP*a.q)+' AP']));
 }
+const pieComparisons=new WeakMap();
+async function comparePies(plan) {
+  const result=el('pieEffect'),days=plan.days;
+  result.textContent='';
+  if(!state.energy.enabled||!state.energy.pieDaily) return;
+  const rerun={...state,energy:{...state.energy,pieDaily:0}};
+  result.textContent='Recalculating this timeline without pie stamina…';
+  try {
+    if(!pieComparisons.has(plan)) pieComparisons.set(plan,requestPlan(rerun,days,plan.baseline));
+    const without=await pieComparisons.get(plan);
+    if(plans[chosen]!==plan) return;
+    if(without.infeasible) {
+      result.textContent='Without pie stamina this timeline exceeds your limits.';
+      return;
+    }
+    const delta=(n,positive,negative)=>precise(Math.abs(n))+' '+(n>=0?positive:negative);
+    const extra=(plan.creek.rolls-without.creek.rolls)/days;
+    const apples=(plan.creek.eaten-without.creek.eaten)/days;
+    const oj=(plan.creek.drunk-without.creek.drunk)/days;
+    const fruit=apples*15+oj*100;
+    const drinks=[Math.round(apples)&&delta(Math.round(apples),'more apples eaten','fewer apples eaten'),
+      Math.round(oj)&&delta(Math.round(oj),'more OJ consumed','fewer OJ consumed')].filter(Boolean).join(' and ');
+    const change=drinks&&Math.abs(fruit)>=1?'<small>Daily change · '+drinks+' → '+
+      delta(Math.round(fruit),'more stamina from fruit','less stamina from fruit')+'.</small>':'';
+    result.innerHTML='<b>With '+fmt(state.energy.pieDaily)+' pie stamina/day</b> · '+
+      delta(Math.round(extra),'more rolls/day','fewer rolls/day')+' · '+
+      delta(Math.round(without.creek.apBought-plan.creek.apBought),'fewer AP bought','more AP bought')+' · <b>'+
+      delta(without.gold-plan.gold,'gold saved','extra gold')+'</b>'+change+
+      '<small>Without pies · '+fmt(without.creek.apBought)+' AP bought for a total plan cost of '+precise(without.gold)+
+      ' gold. Both plans optimize farm targets, fruit use and routes under the same overrides. Assumes pies are already available.</small>';
+  } catch(e) {
+    pieComparisons.delete(plan);
+    if(plans[chosen]===plan) result.textContent='Pie comparison unavailable. '+e.message;
+  }
+}
+function showAudit(plan) {
+  el('audit').hidden=!!plan.infeasible;
+  if(plan.infeasible) return;
+  const {spending,days,creek:c}=plan;
+  const rates=[state.ap,state.ln,state.pj,state.energy.ciderPrice,state.energy.ojPrice];
+  const labels=['Arnold Palmer','Large Net','Pumpkin Juice','Apple Cider','Orange Juice'];
+  el('auditSummary').textContent=days+'-day gold & exploration · '+
+    spending.slice(0,3).map(a=>a.name+' '+precise(a.gold)+' g').join(' · ');
+  const rows=spending.map(({q,gold},i)=>'<tr><td>'+labels[i]+'</td><td>'+precise(q)+'</td><td>'+
+    precise(q/days)+'</td><td>'+(rates[i]?precise(rates[i])+(i===2?' each':' / 1k'):'Off')+
+    '</td><td>'+precise(gold)+'</td><td>'+precise(gold/days)+'</td></tr>').join('');
+  const largest=plan.actions.filter(a=>a.kind==='AP'||a.kind==='Trade').map(a=>({name:a.name,q:-a.flows.AP*a.q}))
+    .sort((a,b)=>b.q-a.q).slice(0,4).map(a=>safe(a.name)+' '+fmt(a.q)).join(' · ');
+  const daily=n=>precise(n/days);
+  el('auditBody').innerHTML='<div class="wrap"><table><thead><tr><th>Purchase</th><th>Bought</th><th>Units/day</th><th>Gold rate</th><th>Gold</th><th>Gold/day</th></tr></thead><tbody>'+
+    rows+'</tbody><tfoot><tr><td colspan="4">Total purchase gold</td><td>'+precise(plan.gold)+'</td><td>'+daily(plan.gold)+'</td></tr></tfoot></table></div>'+
+    '<small>Estimates use fractional quantities before rounding. Only purchases cost gold here. AP paid in trades counts once.</small>'+
+    '<p><b>AP use</b> · '+precise(plan.ap)+' exploring + '+precise(plan.trade)+' trading − '+precise(plan.ap+plan.trade-c.apBought)+
+    ' covered by your own supplies = <b>'+precise(c.apBought)+' to buy</b>.</p>'+
+    (largest?'<small>Largest AP uses · '+largest+'</small>':'')+
+    (state.energy.enabled?'<p><b>Daily stamina exploration</b> · '+daily(plan.cider)+' Ciders and '+daily(plan.taps)+' taps use '+fmt(c.staminaUsed/days)+
+    ' stamina. The plan drinks '+daily(c.drunk)+' OJ and eats '+daily(c.eaten)+' apples per day.</p>'+
+    '<small>'+fmt(c.rolls/days)+' rolls/day → '+fmt(c.drops/days)+' expected drops/day, equivalent to '+daily(c.apEquivalent)+
+    ' AP/day. This includes all stamina routes. See Creek &amp; stamina below for fruit and drink sources.</small>':'<p>Stamina routes are off.</p>');
+  comparePies(plan);
+}
 function cards() {
   showTargets(plans[chosen]);
+  showAudit(plans[chosen]);
   el('comparison').hidden=false;
   el('compareResult').innerHTML='';
   el('scenarios').innerHTML=plans.map((p,i)=>'<button data-idx="'+i+'" class="'+(chosen===i?'active':'')+'">'+p.days+' days'+

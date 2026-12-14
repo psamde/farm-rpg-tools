@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {juiceThreshold,climbGoals,solveClimb,farmOutput,petYield,oakLedger,explorationYields,energyDefaults,
-  climbDays,recommendClimb}=require('./web/climb-model');
+  climbDays,recommendClimb,antlerCollections,ciderCapacity}=require('./web/climb-model');
 const data=require('./web/climb-data.json');
 const base={progress:{},stock:{},daily:{},values:{},prices:{},ownedAP:0,ownedLN:0,ownedPJ:0,
   cap:126,mastery:1.1,craft:1.45,drops:550,catches:550,ap:40,ln:6.88,pj:240,tu:.1,mailbox:1250};
@@ -21,6 +21,18 @@ assert(Math.abs(fast.ciderCost-1206)<1e-8);
 assert(Math.abs(fast.tapCost-53.6)<1e-8);
 assert.equal(fast.tapDrops,80*4/15);
 assert.equal(prod.daily.Antler,11000);
+const pen={antlers:350000,antlerCap:35000,raptor:10};
+assert.deepEqual(antlerCollections(pen),{reset:35000,noon:35000,total:70000});
+assert.equal(antlerCollections({...pen,antlers:100000}).total,45000);
+assert.equal(antlerCollections({...pen,antlers:500000}).total,70000);
+assert.equal(antlerCollections({...pen,raptor:0}).total,35000);
+assert.equal(farmOutput({...base,farm:pen}).daily.Antler,70000);
+const pies=ciderCapacity(energyDefaults,1,1e6,550);
+assert.equal(Math.round(pies.rolls),1492537);
+assert.equal(Math.round(pies.drops),597015);
+assert.equal(Math.round(pies.ap*90),97693);
+assert.equal(ciderCapacity({...energyDefaults,ciders:10},1,1e6,550).ciders,10);
+assert.equal(data.routes.find(r=>r[0]==='Sinking Swamp Exploring')[3],.4);
 assert(Math.abs(prod.ap-8580*1.45**2/120)<1e-6);
 assert.equal(prod.ln,prod.netLimited);
 assert.equal(prod.netStraw,2*prod.netWood);
@@ -51,7 +63,12 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   const p=run({cap:10,ownedPJ:1});
   assert.equal(p.pj,1);
   assert.equal(p.ln,182);
+  assert.equal(p.spending.find(a=>a.name==='PJ').gold,0);
+  assert(Math.abs(p.spending.find(a=>a.name==='LN').gold-182*base.ln/1000)<1e-8);
   const full=solveClimb(highs,data,base,60);
+  assert.deepEqual(full.spending.map(a=>a.name),['AP','LN','PJ','Apple Cider','Orange Juice']);
+  const cost=full.actions.filter(a=>a.kind==='Purchase').reduce((n,a)=>n+a.q*a.cost,0);
+  assert(Math.abs(cost-full.gold)<1e-6);
   for(const g of full.goals) {
     const earned=full.actions.filter(a=>['Craft','Grow','Other','AP','LN','Tap','Cider'].includes(a.kind))
       .reduce((n,a)=>n+Math.max(0,a.flows[g.id]||0)*a.q*base.mastery,0);
@@ -85,6 +102,15 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   const oj=staminaRun({stamina:10},{'Apple Cider':1,Orange:60});
   assert.equal(oj.creek.drunk,10);
   assert.equal(oj.ap,0);
+  const daily=staminaRun({pieDaily:10},{'Apple Cider':1,'Orange Juice':10});
+  assert.equal(daily.creek.rolls,1010);
+  assert.equal(daily.creek.apEquivalent,1);
+  assert.equal(daily.creek.drops,404);
+  assert.equal(daily.gold,0);
+  const paid=staminaRun({pieDaily:10,ciderPrice:5,ojPrice:1},{});
+  assert.equal(paid.spending.find(a=>a.name==='Apple Cider').gold,.005);
+  assert.equal(paid.spending.find(a=>a.name==='Orange Juice').gold,.01);
+  assert.equal(paid.gold,.015);
   const creek=data.routes.find(r=>r[0]==='Whispering Creek');
   assert.equal(creek[3],4/15);
   for(const name of ['Apple','Orange','Lemon','Oak','Blue Gel']) {
@@ -131,6 +157,14 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   assert(constrained.silver<=.1 && constrained.silver>.05);
   assert(constrained.gold>short.gold && constrained.gold<constrained.baseline.gold);
   assert(recommendClimb(highs,simple,{...user,farm:{...user.farm,budget:.001}},90).infeasible);
+  const boosted={...user,farm:{...user.farm,...pen,oak:4000,oakBoost:4,budget:2.25075},targets:{90:{oak:8000}}};
+  const mill=recommendClimb(highs,simple,boosted,90);
+  assert.equal(mill.silver,2.25075);
+  assert.equal(mill.lines.find(l=>l.key==='oak').daily,8000*24);
+  assert.equal(mill.lines.find(l=>l.key==='antlers').daily,70000);
+  assert(recommendClimb(highs,simple,{...boosted,farm:{...boosted.farm,budget:2.25}},90).infeasible);
+  const limited=recommendClimb(highs,simple,{...user,farm:{...user.farm,oakBoost:4,budget:.1}},60);
+  assert(limited.silver<=.1&&limited.targets.oak%4===0&&limited.targets.oak>constrained.targets.oak);
   const auto=recommendClimb(highs,data,{...base,farm:{antlerCap:10000,treeCap:500}},120);
   assert(auto.targets.antlers<=10000 && auto.targets.trees<=500);
   assert(auto.gold<=auto.baseline.gold+.02);
