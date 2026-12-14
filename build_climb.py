@@ -23,10 +23,15 @@ def dataset():
     assert len(goals) == 114 and sum(map(len, goals.values())) == 130
     needed = set(goals)
     consumables = ['Arnold Palmer','Large Net','Orange Juice','Apple Cider']
-    for k in [*goals,*(names[n] for n in consumables)]:
+    kitchen = {s['item_id']:{str(r['ingredientItem']['id']):r['quantity'] for r in s['details']['recipeItems']}
+               for s in c['sources'].values() if s['kind']=='cooking' and
+               items[s['item_id']]['name'] in ('Mushroom Stew','Bone Broth')}
+    for recipe in kitchen.values():
+        needed.update(recipe)
+    for k in [*needed,*(names[n] for n in consumables)]:
         needed.update(items[k]['craft_counts'])
         needed.update(items[k]['raw_materials'])
-    recipes = {k: [items[k]['name'], items[k]['direct_ingredients'], items[k]['type']]
+    recipes = {k: [items[k]['name'], kitchen.get(k,items[k]['direct_ingredients']), items[k]['type']]
                for k in sorted(needed, key=int)}
     routes = []
     for key, loc in c['locations'].items():
@@ -46,6 +51,9 @@ def dataset():
         total = sum(rates.values())
         assert abs(total - (loc['base_drop_rate'] or 1)) < .001, (key,total)
         drops = {k:v/total for k,v in rates.items() if k in needed}
+        # Ignore the catch without redistributing it to other fish.
+        if loc['kind']=='fishing':
+            drops.pop(names['Glass Bottle'],None)
         if drops:
             # The Swamp snapshot stores normalized item shares. The Library's
             # Zone Drop Rates gives the separate manual discovery rate.
@@ -54,7 +62,7 @@ def dataset():
                            drops,base])
     pets = {}
     for source in c['sources'].values():
-        if source['kind']=='pet' and source['item_id'] in needed:
+        if source['kind']=='pet' and source['item_id'] in needed and source['item_id']!=names['Glass Bottle']:
             info=source['details']
             label=f"{info['pet']['name']} L{info['level']}"
             pets.setdefault(label,[]).append(items[source['item_id']]['name'])
@@ -62,7 +70,13 @@ def dataset():
                for s in c['sources'].values() if s['kind']=='tower' and
                300 < s['details']['level'] <= 350 and
                items[s['item_id']]['name'] in [*consumables,"Re'taw",'Apple','Orange','Lemon']]
-    return dict(items=recipes, goals=goals, routes=routes, rewards=sorted(rewards),
+    market=json.loads((ROOT/'data/climb-market.json').read_text('utf8'))
+    market['mailable']=sorted({items[s['item_id']]['name'] for s in c['sources'].values()
+                              if s['kind']=='trading' and s['item_id'] in needed and s['details']['mailable']})
+    assert set(market['quotes']).issubset(market['mailable'])
+    assert all(unit in ('AP','gold') and price>0 and trades>0
+               for unit,price,trades in market['quotes'].values())
+    return dict(items=recipes, goals=goals, routes=routes, rewards=sorted(rewards),market=market,
                 pets={k:sorted(v) for k,v in sorted(pets.items())})
 
 

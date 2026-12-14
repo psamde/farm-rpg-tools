@@ -2,24 +2,11 @@
 const el=id=>document.getElementById(id);
 const fmt=n=>(Math.ceil(n-1e-6)||0).toLocaleString('en-US');
 const safe=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-const farmSections=[
-  ['Tower rewards','Includes AP, Large Nets and the 3,180 Re’taw from T318 in the aggregate plan. Reserve these for after unlocking their floors. Set 350 to exclude all future rewards.',
-    {claimed:'Collected through floor'}],
-  ['Existing buildings',
-   'These optional starting rates determine upgrade cost and savings. Blank Steel estimates 3 × Wire. Other missing starting rates count as zero. Hickory gives 20% extra every 10 minutes. Blank assumes no meal in your baseline and up to 24 h/day in recommendations.',
-   {oak:'Effective Oak / hr',oakBoost:'Oak Boost perks',wood:'Wood / hr',board:'Board / hr',hickory:'Hickory hours / day',steel:'Steel / hr',wire:'Steel Wire / hr',straw:'Straw / 10 min',stone:'Stone / 10 min'}],
-  ['Orchard & Raptor Pen',
-   'Use gross antler production before inventory limits. The T160 bonus uses gross output too. Each collection assumes the same free space. Forester adds up to 30% and Tree Shaker adds 10% at noon. Enter only extra finished drinks and nets here.',
-   {trees:'Lemon trees',appleTrees:'Apple trees',orangeTrees:'Orange trees',treeCap:'Max trees per fruit',forester:'Forester %',shaker:'Tree Shaker %',antlers:'Gross reset antlers',antlerCap:'Space per collection',raptor:'Noon antlers %',apDay:'Extra AP / day',lnDay:'Extra LN / day'}],
-  ["Re’taw Pail · Borgen Mercantile",
-   "Use spendable Bucks and the current price of one Bag of Re’taw. Leave the price blank to disable buying. The catalog range is 10–3,000 per bag. The default uses the minimum. Enter an observed average if known. Each Frozen Chest 01 contributes 10.",
-   {bucks:'Bucks available',bagPrice:'Bucks / bag',bagYield:'Re’taw / bag',buckGold:'Gold value / Buck',frozen:'Frozen Chests to open'}],
-  ['Runestone 04 · bags & Wishing Well',
-   'Use totals reserved separately from Supplies. The well shares daily wishes across Runestone 03 (⅓), 05 (¼) and Spoons for Canoes (⅓). Grab Bag 04 gives 1–2 per bag. Add dragon levels below. The T343 Runestone reward comes too late for T331.',
-   {grab:'Grab Bag 04 count',grabYield:'RS04 / bag',presents:'Bag of Presents 01',wishes:'Wishes / day',rs3:'RS03 available',rs5:'RS05 available',spoons:'Spoons reserved'}]
-];
-const farmDefaults={claimed:300,forester:30,shaker:10,raptor:10,bagYield:10,grabYield:1,treeCap:6000,oakBoost:4};
-const maxima={claimed:350,forester:30,shaker:10,raptor:10,hickory:24,bagYield:3000,grabYield:2,cap:126,wanderer:33,treeCap:6000};
+const productionSettings={wire:'Starting Wire / hr',oakBoost:'Oak Boost',treeCap:'Max trees per fruit',
+  forester:'Forester %',shaker:'Tree Shaker %',antlerCap:'Space per collection',raptor:'Noon antlers %',
+  apDay:'Extra AP / day',lnDay:'Extra LN / day',claimed:'Rewards claimed to T'};
+const farmDefaults={claimed:300,forester:30,shaker:10,raptor:10,bagYield:10,grabYield:1,treeCap:6000,oakBoost:4,stewTastes:5};
+const maxima={claimed:350,forester:30,shaker:10,raptor:10,hickory:24,bagYield:3000,grabYield:2,cap:126,wanderer:33,treeCap:6000,stewTastes:9};
 const energyFlags={enabled:'Allow stamina routes',cinnamon:'Cinnamon Sticks',neigh:'Neigh'};
 const energyFields={ee:'Base EE for all zones',wanderer:'Wanderer %',stamina:'Stamina on hand',pieDaily:'Pie stamina / day',perDay:'Other stamina / day',
   taps:'Max manual taps / day',ciders:'Max Ciders / day',ojPrice:'Gold / 1k OJ',ciderPrice:'Gold / 1k Ciders'};
@@ -77,29 +64,11 @@ function setupFarm(raw,next) {
     if(!Number.isFinite(n)||n<0||n>(maxima[id]??1e12)) throw Error('Invalid '+id);
   }
   el('budget').value=next.farm.budget??'';
-  const boosts='<select data-group="farm" data-id="oakBoost">'+[1,2,4].map(n=>
-    '<option value="'+n+'" '+(n===next.farm.oakBoost?'selected':'')+'>'+n+'×</option>').join('')+'</select>';
-  el('farmFields').innerHTML=farmSections.map(([title,note,fields])=>'<h2>'+title+'</h2><small>'+note+'</small><div class="grid">'+
-    Object.entries(fields).map(([id,label])=>'<label>'+label+(id==='oakBoost'?boosts:field(id,next.farm[id],'farm'))+'</label>').join('')+'</div>').join('');
-  const priority=['Seal L6','Blue Dragon L1','Green Dragon L1','Fox L3','Hummingbird L6'];
-  const pets=[...new Set([...priority,...Object.keys(data.pets)])];
-  const owned=[...new Set(pets.map(p=>p.replace(/ L\d+$/,'')))];
-  el('petLevels').innerHTML='<div class="grid">'+owned.map(p=>'<div><b>'+safe(p)+'</b><label>Level'+field(p,next.levels[p],'levels')+'</label><label>Treats'+field(p,next.treats[p],'treats')+'</label></div>').join('')+'</div>';
-  el('petFields').innerHTML=pets.filter(p=>data.pets[p]).map(p=>'<b>'+safe(p)+'</b><div class="grid">'+data.pets[p].map(name=>{
-    const key=p+'|'+name;
-    return '<label>'+safe(name)+field(key,next.pets[key],'pets')+'</label>';
-  }).join('')+'</div>').join('');
 }
 function previewFarm() {
-  const {daily,ap,ln,netWood,netStraw,netLimited}=farmOutput(state);
-  const a=antlerCollections(state.farm);
-  el('farmPreview').innerHTML=['Oak','Wood','Board','Steel','Steel Wire','Straw','Lemon','Apple','Orange','Antler'].map(name=>
-    '<span>'+name+' <b>'+fmt(daily[name])+'</b>/day</span>').join('')+
-    '<small>'+fmt((state.farm.oak||0)/state.farm.oakBoost)+' paid Oak levels × '+state.farm.oakBoost+' before Hickory. Antlers · '+fmt(a.reset)+' reset + '+fmt(a.noon)+' noon = '+fmt(a.total)+'/day before exploring.</small>'+
-    '<small>Daily ingredient ceilings before other uses · '+Math.floor(ap)+' AP from lemons · '+Math.floor(ln)+' LN from antlers, requiring '+fmt(netWood)+' Wood and '+fmt(netStraw)+' Straw. Own Wood and Straw cover '+Math.floor(netLimited)+' LN. Other ingredients and shared drops enter the full solve.</small>';
   el('audit').hidden=true;
   el('compareResult').innerHTML='';
-  el('recommendations').innerHTML='';
+  showTargets({infeasible:true,pending:true,days:climbDays[chosen]});
   el('comparison').hidden=true;
 }
 function savings(plan) {
@@ -117,13 +86,13 @@ function showTargets(p) {
   const control=(key,label)=>'<input aria-label="'+safe(label+' override for '+p.days+' days')+'" type="number" min="0" max="'+(maxima[key]??1e12)+'" step="'+(key==='hickory'?'any':1)+'" data-pin="'+key+'" value="'+(pins[key]??'')+'" placeholder="Auto" class="'+(pins[key]!=null?'pinned':'')+'">';
   const row=(key,name,unit,start,target,daily,cost,detail='')=>'<tr><td>'+name+' <small>'+unit+'</small></td><td><b>'+
     (p.infeasible?'—':precise(target))+'</b>'+(!p.infeasible&&detail?'<small>'+detail+'</small>':'')+'</td><td>'+control(key,name)+
-    '</td><td>'+precise(start)+'</td><td>'+(daily!=null?fmt(daily):'—')+'</td><td>'+silverText(cost)+'</td></tr>';
+    '</td><td>'+field(key,state.farm[key],'farm').replace('placeholder="—"','placeholder="'+precise(start)+'"')+'</td><td>'+(daily!=null?fmt(daily):'—')+'</td><td>'+silverText(cost)+'</td></tr>';
   const a=antlerCollections(p.targets||state.farm);
   const entries=lines.map(l=>row(l.key,l.name,l.unit,l.start,l.target,l.daily,l.silver,
     l.key==='oak'?fmt(l.target/l.boost)+' paid × '+l.boost:
     l.key==='antlers'?fmt(a.reset)+' reset + '+fmt(a.noon)+' noon':
     l.key==='steel'?'Wire '+fmt(p.targets?.wire||0)+'/hr':l.key==='stone'?'Plus equal Sandstone':'')).join('');
-  const opened=panel.querySelector('details')?.open||p.infeasible;
+  const opened=panel.querySelector('details')?.open||(p.infeasible&&!p.pending);
   let headline='Check limits';
   let summary='<p class="warn">'+(p.error||'No plan fits these limits. Adjust your manual limits or overrides.')+'</p>';
   if(!p.infeasible) {
@@ -133,12 +102,22 @@ function showTargets(p) {
       ' Assumes upgrades on day one and '+precise(p.targets.hickory)+' h/day of Hickory.</p>';
     if(p.targets.antlers>(state.farm.antlers||0)) summary+='<p class="warn">This plan needs '+fmt(p.targets.antlers)+' gross antlers at reset, about '+fmt(p.targets.antlers/10)+' combined raptor levels. The silver estimate excludes raptor capacity.</p>';
   }
+  if(p.pending) {
+    headline='Automatic · '+p.days+' days';
+    summary='<p>Calculate to size your farm. Starting rates are optional.</p>';
+  }
+  const boosts='<select data-group="farm" data-id="oakBoost">'+[1,2,4].map(n=>
+    '<option value="'+n+'" '+(n===state.farm.oakBoost?'selected':'')+'>'+n+'×</option>').join('')+'</select>';
+  const perks=Object.entries(productionSettings).map(([id,label])=>'<label>'+label+
+    (id==='oakBoost'?boosts:field(id,state.farm[id],'farm'))+'</label>').join('');
   const recorded=lines.find(l=>l.key==='antlers').start;
   panel.innerHTML='<details'+(opened?' open':'')+'><summary>Production targets &amp; overrides <small>'+headline+'</small></summary>'+summary+
     '<small>Overrides apply to '+p.days+' days. Oak includes perks before Hickory and rounds up to a paid level. Each three Steel add one Wire.</small>'+
     '<div class="wrap"><table><thead><tr><th>Production</th><th>Target</th><th>Override</th><th>Starting</th><th>Output / day</th><th>Silver</th></tr></thead><tbody>'+
     entries+row('hickory','Hickory','hours / day',state.farm.hickory||0,p.targets?.hickory,null,0)+
-    '</tbody></table></div><section style="margin-top:14px"><button class="active" data-apply="apply">Apply to '+p.days+' days</button>'+
+    '</tbody></table></div><div class="grid">'+perks+'</div>'+
+    '<small>Starting rates and perks apply to all timelines. Antler space is available at reset and again at noon. Blank Hickory allows up to 24 h/day. Set pet levels and special sources on individual mastery rows.</small>'+
+    '<section style="margin-top:14px"><button class="active" data-apply="apply">'+(p.pending?'Recalculate timelines':'Apply to '+p.days+' days')+'</button>'+
     '<button data-apply="antlers">Keep recorded antlers ('+fmt(recorded)+')</button>'+
     '<button data-apply="clear">Reset this timeline</button></section><small id="pinStatus" role="status"></small></details>';
 }
@@ -159,7 +138,12 @@ el('recommendations').addEventListener('input',()=>{
 });
 el('recommendations').addEventListener('click',async event=>{
   const mode=event.target.dataset.apply;
-  if(!mode||!plans.length) return;
+  if(!mode) return;
+  if(!plans.length) {
+    if(mode==='clear') el('recommendations').querySelectorAll('[data-pin]').forEach(x=>x.value='');
+    if(mode==='antlers') el('recommendations').querySelector('[data-pin="antlers"]').value=state.farm.antlers||0;
+    return calculate();
+  }
   const index=chosen, prior=plans[index],days=prior.days;
   const pins=mode==='clear'?{}:readTargets();
   if(!pins) return;
@@ -277,7 +261,7 @@ async function compareFarm(energyMode=false) {
 }
 el('compare').onclick=()=>compareFarm();
 el('compareEnergy').onclick=()=>compareFarm(true);
-el('farmSolve').onclick=el('energySolve').onclick=calculate;
+el('energySolve').onclick=calculate;
 
 const defaults={
   ap:['Gold / 1k AP',40],ln:['Gold / 1k LN',6.88],pj:['Gold / PJ',240],cap:['PJ limit per item',126],
@@ -294,6 +278,9 @@ function field(id,value,group='settings') {
   return '<input type="number" aria-label="'+safe(id+' '+group)+'" data-group="'+group+'" data-id="'+safe(id)+'" min="'+min+'" max="'+(maxima[id]??1e12)+'" step="'+step+'" value="'+safe(value??'')+'" placeholder="—" '+(required?'required':'')+'>';
 }
 function configure(raw) {
+  sourceEdits.clear();
+  el('changes').hidden=true;
+  expandedGoal=null;
   // Carry the private profile corrections into an older local save once.
   // An existing daily stamina entry equal to the pie ration already includes it.
   const profile=window.personal?.[1];
@@ -318,13 +305,13 @@ function configure(raw) {
       (['cap','ownedPJ','ownedAP','ownedLN','mailbox'].includes(id)&&!Number.isInteger(n))) throw Error('Invalid '+id);
     next[id]=n;
   }
-  for(const group of ['progress','earlier','daily','stock','prices','values','limits','pets','levels','treats','itemCaps','effectiveness']) {
+  for(const group of ['progress','earlier','daily','stock','prices','goldPrices','buyLimits','values','limits','pets','levels','treats','itemCaps','effectiveness']) {
     next[group]={...raw[group]};
     if(Object.values(next[group]).some(v=>!Number.isFinite(v)||v<0||v>1e12)) throw Error('Invalid '+group);
   }
   setupEnergy(raw,next);
   setupFarm(raw,next);
-  state={...next,disabled:{...raw.disabled},date:raw.date,floor:raw.floor};
+  state={...next,excluded:{...raw.excluded},disabled:{...raw.disabled},date:raw.date,floor:raw.floor};
   el('settings').innerHTML=Object.entries(defaults).map(([id,[label]])=>'<label>'+label+field(id,state[id])+'</label>').join('');
   el('locations').innerHTML=data.routes.map(([name,kind])=>{
     const loc=name+' '+kind;
@@ -366,6 +353,158 @@ function edit(name,group) {
   return {value,html:field(name,value,group)};
 }
 const usageCache=new WeakMap();
+const ledgerCache=new WeakMap();
+let expandedGoal=null;
+const sourceEdits=new Map();
+function withEdits() {
+  const next={...state};
+  for(const {group,id,value} of sourceEdits.values()) {
+    if(next[group]===state[group]) next[group]={...state[group]};
+    if(value==null) delete next[group][id];
+    else next[group][id]=value;
+  }
+  return next;
+}
+function stageSource(input) {
+  const {group,id}=input.dataset;
+  const set=(group,value)=>sourceEdits.set(group+'|'+id,{group,id,value});
+  if(group==='quote'||group==='currency') {
+    const box=input.closest('.quote'),currency=box.querySelector('select').value;
+    const price=box.querySelector('input').value;
+    for(const [unit,key] of [['AP','prices'],['gold','goldPrices']]) set(key,unit===currency&&price!==''?+price:null);
+  } else if(group==='excluded') set(group,input.checked?null:true);
+  else set(group,input.value===''?null:+input.value);
+  el('changes').hidden=false;
+}
+el('useTracker').onclick=()=>{
+  for(const name of Object.keys(data.market.quotes)) {
+    for(const group of ['prices','goldPrices']) sourceEdits.set(group+'|'+name,{group,id:name,value:null});
+  }
+  el('changes').hidden=false;
+  render();
+};
+const farmPlaces={Wood:'Sawmill',Board:'Sawmill',Oak:'Sawmill',Stone:'Quarry',Sandstone:'Quarry',
+  Steel:'Steelworks','Steel Wire':'Steelworks',Straw:'Hay Field',Apple:'Orchard',Orange:'Orchard',
+  Lemon:'Orchard',Antler:'Raptor Pen'};
+const otherPlaces={Iron:'Iron Depot',Nails:'Iron Depot',Milk:'Cow Pasture',Eggs:'Chicken Coop',Grapes:'Vineyard',
+  'Pine Board':'Sawmill','Small Spring':'Ironworks','Small Screw':'Ironworks','Small Gear':'Wishing Well or chests',
+  'Corn Seeds':'Country Store','Sunflower Seeds':'Country Store'};
+const specials={
+  "Re'taw":['Borgen Mercantile & chests',{bucks:'Bucks available',bagPrice:'Bucks / bag',bagYield:'Re’taw / bag',buckGold:'Gold / Buck',frozen:'Frozen Chests 01'}],
+  'Runestone 04':['Bags & Wishing Well',{grab:'Grab Bag 04',grabYield:'RS04 / bag',presents:'Bag of Presents 01',wishes:'Wishes / day',rs3:'RS03 available',rs5:'RS05 available'}],
+  Canoe:['Wishing Well',{wishes:'Wishes / day',spoons:'Spoons reserved'}]
+};
+function sourceOptions(id,s) {
+  const [name,recipe,type]=data.items[id];
+  const routes=data.routes.filter(([loc,kind,drops])=>drops[id]&&!s.disabled[loc+' '+kind]);
+  const pets=Object.keys(data.pets).filter(tier=>data.pets[tier].includes(name));
+  const manual=!Object.keys(recipe).length&&!routes.length&&!['Apple','Orange','Lemon','Antler'].includes(name);
+  const choices=[...routes.filter(([loc,kind])=>!s.excluded[id+'|'+loc+' '+kind]).map(([loc])=>loc),
+    ...pets,farmPlaces[name],specials[name]?.[0],Object.keys(recipe).length?(type==='meal'?'Kitchen':'Workshop'):null,
+    manual?(type==='crop'?'Grow':otherPlaces[name]||'Manual supply'):null].filter(Boolean);
+  const offer=marketRate(data,s,name);
+  return {routes,pets,manual,choices,offer};
+}
+function recipeRows(plan,g) {
+  if(plan&&!ledgerCache.has(plan)) ledgerCache.set(plan,sourceLedger(data,state,plan));
+  return masteryRecipe(data,state,plan&&ledgerCache.get(plan),g);
+}
+function hasOptions(rows) {
+  return rows.some(r=>{
+    if(r.parents.size===1&&r.parents.has('Glass Bottle')) return data.routes.filter(([loc,kind,drops])=>
+      dropsForBottle(loc,kind,drops,r.id)).length>1;
+    const {choices,offer}=sourceOptions(r.id,state);
+    return choices.length>1||!!(r.depth&&offer?.price&&offer.limit!==0);
+  });
+}
+function dropsForBottle(loc,kind,drops,id) {
+  return kind==='AP'&&drops[id]&&!state.disabled[loc+' '+kind]&&!state.excluded[id+'|'+loc+' '+kind];
+}
+function marketInput(s,name) {
+  const rate=marketRate(data,s,name);
+  if(!rate) return '<small>Not mailable</small>';
+  const {price,unit,custom,quote}=rate;
+  return '<div class="quote">'+field(name,price,'quote')+'<select aria-label="'+safe(name)+' currency" data-group="currency" data-id="'+safe(name)+'">'+
+    ['AP','gold'].map(u=>'<option '+(unit===u?'selected':'')+'>'+u+'</option>').join('')+'</select></div>'+
+    '<small'+(quote&&quote[2]<10?' class="warn"':'')+'>'+(custom?'Override · ':'')+
+    (quote?(custom?quote[1]+' '+quote[0]+' tracker · ':'')+quote[2]+(quote[2]===1?' trade':' trades')+' / 7d':'No tracker quote')+'</small>';
+}
+function labels(s,group,fields) {
+  return Object.entries(fields).map(([id,label])=>'<label>'+safe(label)+field(id,s[group][id],group)+'</label>').join('');
+}
+function sourceSettings(rows,s) {
+  const pets=new Map(),extras=[];
+  for(const {id,name} of rows) {
+    if(name==='Mushroom Stew') extras.push('<details><summary>Kitchen · '+(s.farm.stewTastes??5)+' tastes per stew</summary>'+
+      '<small>Each taste adds 7 mastery after your first stew. Assumes one meal per batch at base ingredient costs. Set oven limits under Sources &amp; limits.</small>'+
+      '<div class="grid">'+labels(s,'farm',{stewTastes:'Average tastes per stew'})+'</div></details>');
+    if(specials[name]) {
+      const [title,fields]=specials[name];
+      extras.push('<details><summary>'+title+'</summary><div class="grid">'+labels(s,'farm',fields)+'</div></details>');
+    }
+    for(const tier of sourceOptions(id,s).pets) {
+      const pet=tier.replace(/ L\d+$/,'');
+      if(!pets.has(pet)) pets.set(pet,[]);
+      pets.get(pet).push([tier,name]);
+    }
+  }
+  if(pets.size) {
+    const sorted=[...pets].sort(([a],[b])=>Number(b==='Seal')-Number(a==='Seal'));
+    extras.push('<details><summary>Pet sources · '+sorted.map(([name])=>safe(name)).join(', ')+'</summary>'+
+      '<small>Enter a level to use automatic yields and bonus points. Optional daily amounts replace the estimate for that drop. Treats cover the whole timeline.</small>'+
+      sorted.map(([pet,drops])=>'<div class="grid">'+labels(s,'levels',{[pet]:pet+' level'})+labels(s,'treats',{[pet]:'Treats'})+
+        drops.map(([tier,name])=>labels(s,'pets',{[tier+'|'+name]:name+' / day · '+tier.split(' ').at(-1)})).join('')+'</div>').join('')+'</details>');
+  }
+  return extras.join('');
+}
+function sourceText(a,q,name) {
+  const n=usageText(q);
+  if(a.kind==='Trade'||a.kind==='Purchase') return '<b class="buy">Buy '+n+' · '+
+    (a.kind==='Trade'?usageText(-a.flows.AP*q)+' AP':usageText(a.cost*q)+' gold')+'</b>';
+  if(a.kind==='Craft') return ['Mushroom Stew','Bone Broth'].includes(name)?'Kitchen · '+n+' batches':'Workshop · '+n+' from '+usageText(q/state.craft)+' crafts';
+  const place={Farm:farmPlaces[name],Upgrade:farmPlaces[name],Grow:'Grow',Other:otherPlaces[name]||'Manual supply',
+    Passive:'Daily supply',Stock:'On hand',Mastery:name+' mastery',Points:a.name+' bonus',Tower:'Tower '+a.name,
+    AP:a.name+' (AP)',LN:a.name+' (LN)',Cider:a.name+' (Cider)',Tap:a.name+' (taps)',Wish:'Wish · '+a.name};
+  return safe(place[a.kind]||a.name)+' · '+n;
+}
+function ingredientLine(row,s,plan) {
+  const {id,name,depth,parents,sources,qty}=row;
+  const {routes,choices,offer,manual}=sourceOptions(id,s);
+  const reserved=parents.size===1&&parents.has('Glass Bottle');
+  const market=!depth?'<small>Earn mastery</small>':reserved?'<small>Explore only</small>':marketInput(s,name);
+  const options=routes.map(([loc,kind])=>{
+    const key=id+'|'+loc+' '+kind;
+    return '<label><input type="checkbox" data-group="excluded" data-id="'+safe(key)+'" '+(s.excluded[key]?'':'checked')+'> '+safe(loc)+'</label>';
+  }).join('');
+  const controls=options+labels(s,'stock',{[name]:'On hand'})+
+    (name==='Glass Bottle'?'':labels(s,'daily',{[name]:'Extra / day'}))+
+    (manual||data.items[id][2]==='meal'?labels(s,'limits',{[name]:manual?'Manual max / day':'Batches / day'}):'')+
+    (depth&&offer&&!reserved?labels(s,'buyLimits',{[name]:'Max purchase'}):'');
+  const allocations=[...sources].sort((a,b)=>b[1]-a[1]).map(([a,q])=>'<div>'+sourceText(a,q,name)+'</div>').join('');
+  const how=allocations||(plan?'No additional supply needed':safe(choices.join(' · ')||'No enabled source'));
+  const inputs=Object.entries(data.items[id][1]).map(([k,v])=>v+' '+data.items[k][0]).join(', ');
+  const why=depth?'For '+[...parents].join(', '):'Mastery goal';
+  return '<div class="ingredient'+(!qty&&plan?' unused':'')+'"><div><strong>'+safe(name)+'</strong><small>'+safe(why)+'</small></div>'+
+    '<div>'+(plan?usageText(qty):'—')+'</div><div>'+how+(name==='Glass Bottle'?'<small>Craft from explored Stone and Glass Orbs.</small>':'')+
+    (name==='Mushroom Stew'&&plan?'<small>'+precise(qty/plan.days)+' batches/day · '+fmt(plan.goals.find(g=>g.id===id).tasteBonus)+' mastery from tasting</small>':'')+
+    '<details><summary>Sources &amp; limits</summary>'+(inputs?'<small>Per craft · '+safe(inputs)+'</small>':'')+
+    '<small>'+safe(choices.join(' · '))+'</small><div class="sourceInputs">'+controls+'</div></details></div><div>'+market+'</div></div>';
+}
+function recipePanel(plan,g,rows) {
+  const s=withEdits(),buy=[];
+  for(const r of rows) for(const [a,q] of r.sources) if(['Trade','Purchase'].includes(a.kind)) buy.push(
+    '<span>'+safe(r.name)+' × '+usageText(q)+' · '+(a.kind==='Trade'?usageText(-a.flows.AP*q)+' AP':usageText(a.cost*q)+' gold')+'</span>');
+  const depth=rows.filter(r=>r.depth>1);
+  return '<tr class="recipeRow"><td colspan="8"><div class="sourceSheet"><div class="line"><h2>'+safe(g.name)+' · '+(plan?plan.days+' days':'Sources')+'</h2>'+
+    '<button data-recalculate class="active">Apply sources &amp; recalculate</button></div>'+
+    (plan?'<div class="shopping">'+(buy.length?'<b>Buy for this mastery</b>'+buy.join(''):'No ingredient purchases recommended for this mastery.')+'</div>':'')+
+    '<small>Prices per 1,000 from the <a href="https://farmrpg-trade.live/items" target="_blank" rel="noopener">7-day market</a> · '+safe(data.market.date)+
+    '. Zero disables buying. Clear an override to restore its quote. Sources and limits apply wherever the item is used.</small>'+
+    sourceSettings(rows,s)+'<div class="ingredient columns"><div>Item</div><div>Needed</div><div>Recommended sources</div><div>Market / 1k</div></div>'+
+    rows.filter(r=>r.depth<=1).map(r=>ingredientLine(r,s,plan)).join('')+
+    (depth.length?'<details><summary>Underlying ingredients · '+depth.length+'</summary>'+depth.map(r=>ingredientLine(r,s,plan)).join('')+'</details>':'')+
+    '</div></td></tr>';
+}
 let masterySort='floor',descending=true;
 function planUsage(plan) {
   if(!usageCache.has(plan)) usageCache.set(plan,masteryUsage(data,state,plan));
@@ -407,9 +546,14 @@ function masteryTable(plan,goals,matches) {
     const exported=unit=>plan?Number(value(g,unit).toFixed(6)):'';
     const current=edit(g.name,'progress'),cap=edit(g.name,'itemCaps');
     tableRows.push([g.name,gates,exported('AP'),exported('LN'),current.value,g.gap,g.work??'',g.before??'',g.pj??'',cap.value]);
-    return '<tr><td>'+safe(g.name)+'<small>'+gates+'</small></td><td>'+amount(g,'AP')+'</td><td>'+amount(g,'LN')+
+    const expanded=expandedGoal===g.id,rows=recipeRows(plan,g);
+    const lock=!g.gap||!hasOptions(rows)?'<span class="locked" title="'+(g.gap?'No alternative source to optimize':'Mastery complete')+'">'+
+      (g.gap?'🔒':'✓')+'</span>':'';
+    const buying=rows.some(r=>[...r.sources.keys()].some(a=>['Trade','Purchase'].includes(a.kind)));
+    return '<tr class="goalRow" data-row="'+g.id+'"><td><button class="expand" data-expand="'+g.id+'" aria-expanded="'+expanded+'">'+
+      (expanded?'▾ ':'▸ ')+safe(g.name)+'</button> '+lock+'<small>'+gates+(buying?' · <b class="buy">Buy</b>':'')+'</small></td><td>'+amount(g,'AP')+'</td><td>'+amount(g,'LN')+
       '</td><td>'+current.html+'</td><td>'+fmt(g.gap)+'</td><td>'+(plan?fmt(g.before)+(g.pj?'<small>+'+fmt(g.work)+' to earn</small>':''):'—')+
-      '</td><td>'+(g.pj??'—')+'</td><td>'+cap.html+'</td></tr>';
+      '</td><td>'+(g.pj??'—')+'</td><td>'+cap.html+'</td></tr>'+(expanded?recipePanel(plan,g,rows):'');
   }).join('');
   const footer=plan&&visible.length?'<tfoot><tr><td>'+visible.length+' shown</td><td class="ap">'+usageText(total('AP'))+
     '</td><td class="ln">'+usageText(total('LN'))+'</td><td colspan="3"></td><td>'+visible.reduce((n,g)=>n+g.pj,0)+'</td><td></td></tr></tfoot>':'';
@@ -418,8 +562,7 @@ function masteryTable(plan,goals,matches) {
     '<th>Current</th><th>Gap</th><th title="Reach this mastery before applying the planned juice">Before PJ</th>'+
     '<th>PJ</th><th title="Blank uses the global limit. Zero disables juice for this item.">PJ cap</th></tr></thead><tbody>'+
     body+'</tbody>'+footer+'</table>'+(body?'':'<p>No matching masteries.</p>');
-  el('note').textContent=plan?plan.days+' days · Total use includes AP trades. Shared drops count once. Sort by AP or LN and select an amount for sources.':
-    'Calculate to see expected use. Leave PJ cap blank for the global limit or set it to 0 to skip juice.';
+  el('note').textContent=(plan?plan.days+' days · AP includes trades. ':'')+'Expand a mastery for ingredients and prices. Buy marks recommended purchases. 🔒 No alternative · ✓ Complete';
   if(plan&&(usage.unassigned.AP||usage.unassigned.LN)) {
     el('flowNote').innerHTML='<small class="warn">Outside mastery rows · '+usageText(usage.unassigned.AP)+' AP and '+usageText(usage.unassigned.LN)+' LN.</small>';
   }
@@ -448,8 +591,19 @@ function showUsage(plan,id,unit) {
   el('usageDetail').showModal();
 }
 el('results').addEventListener('click',event=>{
-  const {sort,usage,goal}=event.target.dataset;
-  if(tab!=='Masteries'||!plans[chosen]) return;
+  const {sort,usage,goal,expand,recalculate}=event.target.dataset;
+  if(tab!=='Masteries') return;
+  if(recalculate!=null) return calculate();
+  const row=expand||(!event.target.closest?.('button,input,select')&&event.target.closest?.('.goalRow')?.dataset.row);
+  if(row) {
+    expandedGoal=expandedGoal===row?null:row;
+    render();
+    const anchor=el('results').querySelector('[data-expand="'+row+'"]');
+    anchor?.focus({preventScroll:true});
+    if(expandedGoal) anchor?.scrollIntoView({block:'center'});
+    return;
+  }
+  if(!plans[chosen]) return;
   if(sort) {
     descending=sort===masterySort?!descending:true;
     masterySort=sort;
@@ -493,6 +647,7 @@ function render() {
   el('flowNote').innerHTML='';
   el('tabs').innerHTML=['Masteries','Floors','Farm','Creek & stamina','Oak & Gel','Supplies','Daily work','Routes','Crafts','Shopping'].map(t=>'<button class="'+(tab===t?'active':'')+'">'+t+'</button>').join('');
   el('filter').hidden=tab!=='Masteries';
+  el('useTracker').hidden=tab!=='Supplies';
   el('csv').hidden=false;
   const note=t=>el('note').textContent=t;
   if(tab==='Masteries') return masteryTable(plan,goals,matches);
@@ -501,10 +656,15 @@ function render() {
     return table(['Floor','Item','Tier','Current','Still needed'],goals.flatMap(g=>g.levels.map(([f,t])=>['T'+f,g.name,t===1e5?'GM':'MM',state.progress[g.name]==null?'Unknown':fmt(g.current),fmt(Math.max(0,t-g.current))])).filter(r=>matches(r.join(' '))).sort((a,b)=>a[0].localeCompare(b[0])));
   }
   if(tab==='Supplies') {
-    note('Daily supply adds new production beyond Farm and Pets. Do not duplicate those amounts or AP/LN on hand. Enter AP per 1,000 to allow a trade. Manual prices and limits apply only to Grow and Other work.');
-    return table(['Item','Stock','Daily supply','AP / 1k','Manual gold / 1k','Manual limit / day'],Object.entries(data.items).sort((a,b)=>a[1][0].localeCompare(b[1][0])).filter(([,i])=>matches(i[0])).map(([id,[n,recipe]])=>{
+    note('Market snapshot · '+data.market.date+'. Use tracker prices resets all quoted ingredient overrides when applied. Zero disables buying. Limits cover the whole timeline. Daily supply excludes planned production.');
+    const s=withEdits();
+    return table(['Item','Stock','Daily supply','Market / 1k','Max purchase','Manual gold / 1k','Manual limit / day'],Object.entries(data.items).sort((a,b)=>a[1][0].localeCompare(b[1][0])).filter(([,i])=>matches(i[0])).map(([id,[n,recipe]])=>{
       const manual=!Object.keys(recipe).length&&!['Apple','Orange','Lemon','Antler'].includes(n)&&!data.routes.some(([name,kind,rates])=>!state.disabled[name+' '+kind]&&rates[id]);
-      return [n,...['stock','daily','prices'].map(k=>edit(n,k)),...['values','limits'].map(k=>manual?edit(n,k):'—')];
+      const offer=marketRate(data,s,n);
+      return [n,edit(n,'stock'),n==='Glass Bottle'?'Explore only':edit(n,'daily'),
+        offer?{html:marketInput(s,n),value:offer.price==null?'':offer.price+' '+offer.unit}:'—',
+        offer?{html:field(n,s.buyLimits[n],'buyLimits'),value:s.buyLimits[n]??''}:'—',
+        ...['values','limits'].map(k=>manual?edit(n,k):'—')];
     }));
   }
   if(!plan) {
@@ -555,10 +715,14 @@ function render() {
   function drops(a) {return Object.entries(a.flows).filter(([,v])=>v>0).map(([k,v])=>data.items[k][0]+' '+fmt(v*a.q)).join(', ');}
   if(tab==='Crafts') {
     note('Workshop actions include intermediate recipes. Output includes bonus crafts. Inputs show total quantities consumed.');
-    return table(['Item','Actions','Per day','Output','Ingredients'],list(['Craft']).map(a=>[a.name,fmt(a.q),fmt(a.q/days),fmt(a.q*state.craft),Object.entries(a.flows).filter(([,v])=>v<0).map(([k,v])=>data.items[k][0]+' '+fmt(-v*a.q)).join(', ')]));
+    return table(['Item','Actions','Per day','Output','Ingredients'],list(['Craft']).map(a=>[a.name,fmt(a.q),fmt(a.q/days),fmt(a.q*Object.values(a.flows).find(v=>v>0)),Object.entries(a.flows).filter(([,v])=>v<0).map(([k,v])=>data.items[k][0]+' '+fmt(-v*a.q)).join(', ')]));
   }
-  note('AP purchases include trade payments. Handling estimate '+fmt(plan.handling)+' TU. Manual work value '+fmt(plan.other)+' gold. Both affect allocation separately from purchase gold.');
-  table(['Item','Source','Quantity','Payment'],list(['Purchase','Trade']).map(a=>[a.name,a.kind,fmt(a.q),a.kind==='Purchase'?fmt(a.q*a.cost)+' gold':fmt(-a.flows.AP*a.q)+' AP']));
+  note('Whole-plan orders include ingredients shared across recipes. AP for trades is already included. Check availability on thin markets and set limits in Supplies.');
+  table(['Item','Payment','Quantity','Per day','Rate / 1k','7-day trades'],list(['Purchase','Trade']).map(a=>{
+    const ap=a.kind==='Trade',unit=ap?' AP':' gold',rate=ap?-a.flows.AP:a.cost;
+    return [a.name,precise(a.q*rate)+unit,fmt(a.q),precise(a.q/days),a.name==='PJ'?precise(rate)+' gold each':precise(rate*1000)+unit,
+      data.market.quotes[a.name]?.[2]??'—'];
+  }));
 }
 const pieComparisons=new WeakMap();
 async function comparePies(plan) {
@@ -601,8 +765,12 @@ function showAudit(plan) {
   const {spending,days,creek:c}=plan;
   const rates=[state.ap,state.ln,state.pj,state.energy.ciderPrice,state.energy.ojPrice];
   const labels=['Arnold Palmer','Large Net','Pumpkin Juice','Apple Cider','Orange Juice'];
+  for(const {name} of spending.slice(5)) {
+    labels.push(safe(name));
+    rates.push(marketRate(data,state,name).price);
+  }
   el('auditSummary').innerHTML='Gold &amp; exploration <small>'+
-    spending.filter((a,i)=>i<3||a.gold).map(a=>a.name+' '+precise(a.gold)+' g').join(' · ')+'</small>';
+    spending.slice(0,3).map(a=>a.name+' '+precise(a.gold)+' g').join(' · ')+(spending.slice(3).some(a=>a.gold)?' · Other '+precise(spending.slice(3).reduce((n,a)=>n+a.gold,0))+' g':'')+'</small>';
   const rows=spending.map(({q,gold},i)=>'<tr><td>'+labels[i]+'</td><td>'+precise(q)+'</td><td>'+
     precise(q/days)+'</td><td>'+(rates[i]?precise(rates[i])+(i===2?' each':' / 1k'):'Off')+
     '</td><td>'+precise(gold)+'</td><td>'+precise(gold/days)+'</td></tr>').join('');
@@ -631,15 +799,23 @@ function cards() {
   render();
 }
 async function calculate() {
+  if(el('solve').disabled) return;
   const invalid=document.querySelector('input:invalid');
   if(invalid) {for(let node=invalid.parentElement;node;node=node.parentElement) if(node.tagName==='DETAILS') node.open=true;invalid.reportValidity();return;}
-  if(plans.length) {
-    const days=plans[chosen].days;
-    state={...state,targets:{...state.targets,[days]:readTargets()}};
+  {
+    const days=climbDays[chosen];
+    const pins=readTargets();
+    if(!pins) return;
+    state={...withEdits(),targets:{...state.targets,[days]:pins}};
+    if(sourceEdits.size) {
+      sourceEdits.clear();
+      el('changes').hidden=true;
+      invalidate();
+    }
     saveAccount();
   }
   el('solve').disabled=true;
-  el('farmSolve').disabled=el('energySolve').disabled=true;
+  el('energySolve').disabled=true;
   try {
     const snapshot=state, results=[];
     for(const days of climbDays) {
@@ -652,7 +828,7 @@ async function calculate() {
     el('status').textContent='';
     cards();
   } catch(e) {el('status').textContent='Calculation failed. '+e.message;}
-  finally {el('solve').disabled=el('farmSolve').disabled=el('energySolve').disabled=false;}
+  finally {el('solve').disabled=el('energySolve').disabled=false;}
 }
 function download(name,text,type) {
   const a=document.createElement('a');
@@ -663,6 +839,11 @@ document.addEventListener('change',e=>{
   const input=e.target,{group,id}=input.dataset;
   if(!group) return;
   if(!input.reportValidity()) {render();return;}
+  if(input.closest('.sourceSheet')||['quote','currency','buyLimits'].includes(group)) {
+    stageSource(input);
+    return;
+  }
+  if(input.closest('#recommendations')) state.targets[climbDays[chosen]]=readTargets()||state.targets[climbDays[chosen]];
   state={...state};
   if(group==='settings') state[id]=+input.value;
   else if(group==='flag') state.energy[id]=input.checked;
@@ -674,6 +855,8 @@ document.addEventListener('change',e=>{
   el('results').scrollTop=scroll;
 });
 el('solve').onclick=calculate;
+el('applySources').onclick=calculate;
+el('discardSources').onclick=()=>{sourceEdits.clear();el('changes').hidden=true;render();};
 el('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){tab=e.target.textContent;el('search').value='';render();el('results').scrollTop=0;}};
 el('scenarios').onclick=e=>{const b=e.target.closest('button');if(b){chosen=+b.dataset.idx;cards();}};
 el('search').oninput=el('filter').onchange=render;

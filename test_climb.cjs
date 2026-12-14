@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {juiceThreshold,climbGoals,solveClimb,farmOutput,petYield,oakLedger,explorationYields,energyDefaults,
-  climbDays,recommendClimb,antlerCollections,ciderCapacity,masteryUsage}=require('./web/climb-model');
+  climbDays,recommendClimb,antlerCollections,ciderCapacity,masteryUsage,sourceLedger,masteryRecipe,marketRate}=require('./web/climb-model');
 const data=require('./web/climb-data.json');
 const base={progress:{},stock:{},daily:{},values:{},prices:{},ownedAP:0,ownedLN:0,ownedPJ:0,
   cap:126,mastery:1.1,craft:1.45,drops:550,catches:550,ap:40,ln:6.88,pj:240,tu:.1,mailbox:1250};
@@ -103,13 +103,55 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   assert.equal(rolled.get('1').AP,90);
   assert.equal(rolled.get('2').AP,145);
   assert([...rolled.get('2').sources].some(([o,q])=>o.kind==='Trade'&&o.ingredient==='C'&&q===50));
-  assert.deepEqual(full.spending.map(a=>a.name),['AP','LN','PJ','Apple Cider','Orange Juice']);
+  const quoted={...chain,market:{mailable:['C'],quotes:{C:['AP',500,23]}}};
+  const capped={...rates,buyLimits:{C:35}};
+  const bought=solveClimb(highs,quoted,capped,1);
+  assert.equal(bought.trade,17.5);
+  assert.equal(bought.ap,265);
+  const breakdown=masteryRecipe(quoted,capped,sourceLedger(quoted,capped,bought),bought.goals[1]);
+  const ingredient=breakdown.find(r=>r.name==='C');
+  assert.equal(ingredient.qty,100);
+  assert([...ingredient.sources].some(([a,n])=>a.kind==='Trade'&&n===35));
+  assert([...ingredient.sources].some(([a,n])=>a.kind==='AP'&&n===65));
+  assert.equal(solveClimb(highs,quoted,{...rates,prices:{C:0}},1).trade,0);
+  const cash=solveClimb(highs,quoted,{...rates,goldPrices:{C:10}},1);
+  assert.equal(cash.trade,0);
+  assert.equal(cash.spending.find(a=>a.name==='C').gold,1);
+  assert.equal(cash.gold,9);
+  assert.equal(marketRate(data,{prices:{'Frost Shield':1}},'Frost Shield'),null);
+  assert.equal(marketRate(data,base,'Spider').price,23.75);
+  assert.equal(marketRate(data,base,'Orange').unit,'gold');
+  assert.equal(marketRate(data,base,'Stone').price,undefined);
+  // Even a free fishing byproduct and cheap trades cannot pay for bottles.
+  const bottles={items:{1:['Glass Bottle',{2:1,3:1},'item'],2:['Stone',{},'item'],3:['Glass Orb',{},'item'],
+    4:['Tonic',{1:1},'item'],5:['Fish',{},'item']},goals:{4:[[301,100]],5:[[302,100]]},
+    routes:[['Lake','LN',{1:.5,5:.5}],['Lagoon','AP',{2:.5,3:.5}]]};
+  const glassSettings={...rates,drops:2,prices:{'Glass Orb':.1,'Glass Bottle':.1},daily:{Stone:200,'Glass Bottle':200}};
+  const glass=solveClimb(highs,bottles,glassSettings,1);
+  assert.equal(glass.ap,100);
+  assert.equal(glass.ln,100);
+  assert.equal(glass.trade,0);
+  assert(!glass.actions.some(a=>a.kind==='LN'&&a.flows[1]));
+  assert.equal(solveClimb(highs,bottles,{...glassSettings,excluded:{'3|Lagoon AP':true}},1).infeasible,true);
+  const recipe=masteryRecipe(bottles,glassSettings,sourceLedger(bottles,glassSettings,glass),glass.goals[0]);
+  assert(recipe.filter(r=>r.depth===2).every(r=>[...r.sources.keys()].every(a=>a.kind==='AP')));
+  assert(!data.routes.some(([,kind,drops])=>kind==='LN'&&drops['117']));
+  assert.deepEqual(full.spending.slice(0,5).map(a=>a.name),['AP','LN','PJ','Apple Cider','Orange Juice']);
   const cost=full.actions.filter(a=>a.kind==='Purchase').reduce((n,a)=>n+a.q*a.cost,0);
   assert(Math.abs(cost-full.gold)<1e-6);
+  const book=sourceLedger(data,base,full);
   for(const g of full.goals) {
     const earned=full.actions.filter(a=>['Craft','Grow','Other','AP','LN','Tap','Cider'].includes(a.kind))
       .reduce((n,a)=>n+Math.max(0,a.flows[g.id]||0)*a.q*base.mastery,0);
-    assert(earned+1e-3>=g.work,g.name);
+    assert(earned+(g.tasteBonus||0)+1e-3>=g.work,g.name);
+    const rows=masteryRecipe(data,base,book,g);
+    assert(Math.abs(rows[0].qty*base.mastery+(g.tasteBonus||0)-g.work)<.01,g.name);
+    for(const r of rows) assert(Math.abs([...r.sources.values()].reduce((a,b)=>a+b,0)-r.qty)<.01,r.name);
+    if(g.name==='Mushroom Stew') {
+      assert(g.tasteBonus>0);
+      assert(rows.some(r=>r.name==='Cooking Pot'&&r.qty>0));
+      assert(rows.some(r=>r.name==='Bone Broth'&&r.crafts>0));
+    }
   }
   for(const [k,[name]] of Object.entries(data.items)) {
     assert(full.actions.reduce((n,a)=>n+(a.flows[k]||0)*a.q,0)>-0.01,name);

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T350 climb v0.1.114</title>
+<title>T350 climb v0.1.115</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d191b;color:#f1f5ea;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
 main,header{width:min(1160px,94%);margin:auto}header,section,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -12,7 +12,6 @@ button,.button,summary,select{cursor:pointer}button:hover,.button:hover{border-c
 p,small,th,label,#status{color:#b1c6c3}p{margin:6px 0 16px}small{display:block;font-size:13px}
 .hero{margin:16px 0 10px;justify-content:space-between}.hero h1{font-size:clamp(28px,4vw,36px)}
 .panel,details{padding:18px;border:1px solid #304648;background:#152628;border-radius:14px;margin:14px 0}
-.farmline{display:flex;flex-wrap:wrap;gap:8px 22px;margin:10px 0}.farmline span{white-space:nowrap}
 details h2{margin-top:20px;font-size:17px}details summary{font-weight:650}
 details details{background:#102022}#compareResult{margin-top:12px}
 #energy .line{margin:12px 0}#energy .line label{font-size:15px;color:inherit}
@@ -41,7 +40,7 @@ summary small{font-weight:450}
 #recommendations td{padding:7px 12px}
 #recommendations td:first-child{position:sticky;left:0;background:#192d2e}
 #recommendations th:first-child{left:0;z-index:1}
-#recommendations input{width:100px}
+#recommendations td input{width:108px}
 #recommendations .wrap{max-height:none}
 #recommendations .pinned{border-color:#bde58c;color:#bde58c}
 .budget{margin:14px 0}.budget input{width:135px;margin:0 6px}
@@ -63,6 +62,31 @@ footer{margin:24px 0 60px}#note{margin:8px 0;font-size:13px}
 .sort:hover,.sort.selected{color:#fff}.ap{--ink:#c1e993;--wash:#47753c77}.ln{--ink:#87d8f6;--wash:#277ba077}
 .usage,.sort{color:var(--ink)}.usage{display:block;width:100%;min-width:94px;padding:5px 8px;text-align:right;font-weight:600;border:1px solid transparent;border-radius:5px;background:linear-gradient(to right,var(--wash) var(--fill),transparent var(--fill))}
 .zero{color:#819893;padding-right:9px}
+.goalRow{cursor:pointer}.goalRow:has([aria-expanded=true]) td{background:#243e38}
+.expand{padding:0;text-align:left;background:none;border:0;color:#edf6df;font-weight:600;white-space:normal}
+.expand:hover,.expand[aria-expanded=true]{color:#bde58c}.locked{font-size:12px;color:#b1c6c3}
+.buy{color:#ffd188}.shopping{display:flex;gap:6px 16px;flex-wrap:wrap;margin:10px 0}
+.shopping span{padding:3px 7px;background:#3c3724;color:#ffdc99;border-radius:6px}
+.masteries .recipeRow>td:first-child{position:static;background:#0e2021;white-space:normal;padding:0}
+.sourceSheet{padding:14px 18px;border-left:3px solid #bde58c;width:100%;text-align:left}
+.sourceSheet h2{font-size:17px}.sourceSheet .line{justify-content:space-between}
+.sourceSheet details{padding:9px 12px;margin:9px 0;border-radius:8px}
+.ingredient{display:grid;grid-template-columns:1.15fr .65fr 2fr 1.05fr;gap:12px;padding:10px 6px;border-bottom:1px solid #304648;font-size:14px}
+.ingredient.columns{color:#b1c6c3;font-size:13px;font-weight:600;margin-top:8px}
+.ingredient.unused{color:#a1b6b5}.ingredient details{margin:3px 0;padding:0;background:none;border:0}
+.ingredient summary{font-size:13px;color:#94cecf}.ingredient small{font-size:12px}
+.sourceInputs{display:flex;gap:6px 10px;flex-wrap:wrap;margin:8px 0}.sourceInputs label{display:flex;align-items:center;gap:5px}
+.masteries .sourceSheet input[type=number]{width:90px;font-size:14px}
+.masteries .sourceSheet .grid input{width:100%}.masteries .sourceSheet input[type=checkbox]{width:auto}
+.quote{display:flex;gap:4px;align-items:center}.quote select{padding:4px;font-size:14px}.quote input{width:86px}
+#changes{padding:8px 12px;background:#233a33;border-radius:10px;margin-bottom:8px}#changes button{padding:5px 10px}
+@media(max-width:780px){
+  .masteries .recipeRow>td:first-child{max-width:none;white-space:normal}
+  .sourceSheet{width:89vw;position:sticky;left:0;padding:12px}
+  .ingredient{grid-template-columns:1fr auto;gap:6px}.ingredient>div:nth-child(n+3){grid-column:1/-1}
+  .ingredient.columns{display:none}.ingredient>div:nth-child(2)::before{content:'Need '}
+  .sourceSheet .line{gap:4px}
+}
 #usageDetail{background:#152628;border:1px solid #526969;color:inherit;border-radius:16px;padding:20px;width:min(560px,96vw)}
 #usageDetail::backdrop{background:#050e10bb}#usageDetail header{width:100%;padding:0 0 12px;justify-content:space-between}
 #usageDetail .wrap{max-height:46vh;margin:12px 0}#usageDetail td{padding:7px 10px}
@@ -70,7 +94,7 @@ footer{margin:24px 0 60px}#note{margin:8px 0;font-size:13px}
 @media(max-width:680px){.masteries td:first-child,.masteries th:first-child{min-width:100px;max-width:120px;white-space:normal}.masteries td,.masteries th{padding:5px 4px;font-size:13px}.usage{min-width:76px}#scenarios b{display:inline;margin-left:10px}}
 @media(max-width:680px){#scenarios{grid-template-columns:1fr}#scenarios strong{display:inline;font-size:18px;margin-left:10px}#scenarios button{padding:9px}td,th{padding:8px}nav button{font-size:14px;padding:7px}.panel{padding:12px}}
 </style></head>
-<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.114</span></strong>
+<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.115</span></strong>
 <a id="back" href="index.html">Exploration planner</a><button id="save">Export account</button>
 <label class="button">Import account<input type="file" id="load" accept=".json" hidden></label></header>
 <main>
@@ -88,7 +112,7 @@ footer{margin:24px 0 60px}#note{margin:8px 0;font-size:13px}
 <div id="pieEffect" role="status"></div>
 </details>
 <div id="recommendations"></div>
-<details id="setup"><summary>Farm, stamina &amp; account settings</summary>
+<details id="setup"><summary>Stamina &amp; account settings</summary>
 <details id="energy"><summary>Whispering Creek, stamina &amp; Apple Cider</summary>
 <div class="line" id="energyFlags"></div>
 <small>Exploring Effectiveness (EE) is the displayed value after Sprint Shoes. The default applies across standard zones unless overridden below. Wanderer reduces both stamina costs. Neigh saves another 20% on Cider only.</small>
@@ -98,19 +122,7 @@ footer{margin:24px 0 60px}#note{margin:8px 0;font-size:13px}
 <div id="energyPreview"></div>
 <button id="energySolve" class="active">Apply and recalculate</button>
 </details>
-<details id="production"><summary>Production, perks &amp; pets</summary>
-<div id="farmFields"></div>
-<div id="farmPreview" class="farmline"></div>
-<details><summary>Pet levels, treats &amp; bonus points</summary>
-<p>Enter owned levels and total treats reserved for each pet over the climb. The solver assigns available points above level 6 to useful items. See Farm for the split. Assumes active pets, regular collection and one extra hour per treat.</p>
-<div id="petLevels"></div>
-<details><summary>Override individual daily yields</summary>
-<p>Overrides replace the calculated rate for that item, including treats and bonus output. The optimizer skips that item when assigning points. Clear the override to restore automatic allocation.</p>
-<div id="petFields"></div></details>
-</details>
-<button id="farmSolve" class="active">Apply and recalculate</button>
-</details>
-<details><summary>Account, costs &amp; production assumptions</summary>
+<details><summary>Account, prices &amp; locations</summary>
 <div class="grid" id="settings"></div>
 <p>AP and LN yields are total items per use. Craft yield includes bonus output. The mastery multiplier applies to new production, drops and collections. Stock and trades give no mastery. TU values the time to receive one mailbox of ingredients.</p>
 <div id="locations"></div><div id="earlier"></div>
@@ -123,7 +135,10 @@ footer{margin:24px 0 60px}#note{margin:8px 0;font-size:13px}
 </div>
 <nav id="tabs"></nav>
 <section><input type="search" id="search" placeholder="Find an item or place" aria-label="Filter list"><select id="filter" aria-label="Mastery filter"><option>Unfinished</option><option>All items</option><option>Missing counts</option><option>Juice only</option></select><button id="csv">Download table</button></section>
-<p id="note"></p><div id="flowNote"></div><div class="wrap" id="results"></div>
+<button id="useTracker" hidden>Use tracker prices for all quoted ingredients</button>
+<p id="note"></p>
+<div id="changes" hidden>Source changes pending. <button id="applySources" class="active">Apply to all timelines</button> <button id="discardSources">Discard</button></div>
+<div id="flowNote"></div><div class="wrap" id="results"></div>
 <dialog id="usageDetail" aria-labelledby="usageTitle">
 <header><h2 id="usageTitle"></h2><form method="dialog"><button>Close</button></form></header>
 <div id="usageBody"></div></dialog>
@@ -131,7 +146,7 @@ footer{margin:24px 0 60px}#note{margin:8px 0;font-size:13px}
 <small>Uses the supplied 301–350 list and September 2026 Buddy Farm catalog. Assumes Iron Depot, Runecube, unfrozen nets and unlimited trades at entered prices. Only antler collections model inventory limits. Upgrade silver is estimated. Tower silver, AK, milestone timing, meals and playtime are excluded. Check unpriced work and mastery before spending. Changes save locally when available. Export a backup before moving files.</small></details></footer>
 </main>
 <!--private-->
-<script src="vendor/highs/highs.js?v=0.1.114"></script>
-<script src="climb-model.js?v=0.1.114"></script>
-<script src="climb.js?v=0.1.114"></script>
+<script src="vendor/highs/highs.js?v=0.1.115"></script>
+<script src="climb-model.js?v=0.1.115"></script>
+<script src="climb.js?v=0.1.115"></script>
 </body></html>

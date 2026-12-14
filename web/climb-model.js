@@ -42,11 +42,24 @@ function ciderCapacity(e,ee,stamina,drops) {
 }
 
 function spendingReport(actions) {
-  return ['AP','LN','PJ','Apple Cider','Orange Juice'].map(name=>{
+  const names=new Set(['AP','LN','PJ','Apple Cider','Orange Juice']);
+  for(const a of actions) if(a.kind==='Purchase') names.add(a.name);
+  return [...names].map(name=>{
     const purchase=actions.find(a=>a.kind==='Purchase'&&a.name===name);
     const {q=0,cost=0}=purchase||{};
     return {name,q,gold:q*cost};
   });
+}
+const exploreMethods=['AP','Cider','Tap'];
+const pricedElsewhere=['Large Net','Arnold Palmer','Apple Cider','Orange Juice'];
+function marketRate(data,s,name) {
+  if(name==='Glass Bottle'||(data.market&&pricedElsewhere.includes(name))||
+     (data.market&&!data.market.mailable.includes(name))) return null;
+  const quote=data.market?.quotes[name];
+  const custom=s.prices?.[name]!=null||s.goldPrices?.[name]!=null;
+  const unit=custom?(s.goldPrices?.[name]!=null?'gold':'AP'):quote?.[0]||'AP';
+  const price=custom?(s.goldPrices?.[name]??s.prices[name]):quote?.[1];
+  return {unit,price,custom,quote,limit:s.buyLimits?.[name]};
 }
 
 // Each fruit is a physical item. Eating an apple, crafting Cider and crafting
@@ -69,7 +82,9 @@ function addExploration(data,s,days,variable,row) {
     if (s.disabled?.[name+' '+kind]) continue;
     function route(method,count,flows) {
       for (const [k,rate] of Object.entries(rates)) {
+        if(data.items[k][0]==='Glass Bottle') continue;
         gathered.add(k);
+        if(s.excluded?.[k+'|'+name+' '+kind]) continue;
         flows[k]=rate*count;
       }
       variable(method,name,0.0000001,null,flows,true);
@@ -260,6 +275,7 @@ function addFarm(data,s,days,variable,row,rows,integers,plan) {
     const rate=level>=Number(unlock)?petYield(level,24*days+(s.treats?.[pet]||0)):0;
     if(level>6&&!rows.has(key)) row(key,6-level);
     for(const name of names) {
+      if(name==='Glass Bottle') continue;
       const override=s.pets?.[tier+'|'+name];
       const supply=override==null?rate:override*days;
       if(supply) variable('Pet',tier+' · '+name,0,supply,{[ids[name]]:1},true);
@@ -318,7 +334,7 @@ function masteryUsage(data,s,plan) {
       output:0,used:0,customers:[],work:0});
     return items.get(id);
   }
-  for(const g of plan.goals) item(g.id).work=g.work/s.mastery;
+  for(const g of plan.goals) item(g.id).work=Math.max(0,g.work-(g.tasteBonus||0))/s.mastery;
   const nodes=[];
   for(const a of plan.actions) {
     const trace=['AP','LN','Trade','Craft','Cider','Tap','Eat','Drink','Use'].includes(a.kind);
@@ -342,7 +358,8 @@ function masteryUsage(data,s,plan) {
   }
   for(const m of items.values()) {
     const own=Math.max(0,m.work-m.earned);
-    const need=Math.max(own,m.used-m.stock-m.free);
+    const reserved=m.customers.find(([n])=>n.a.kind==='Craft'&&n.a.name==='Glass Bottle')?.[1]||0;
+    const need=Math.max(own,reserved,m.used-m.stock-m.free);
     m.coverage=m.output?Math.min(1,need/m.output):0;
     m.direct=need>0?own/need:0;
   }
@@ -361,6 +378,20 @@ function masteryUsage(data,s,plan) {
       if(!fraction) return;
       node.shares.push({m,fraction,direct:a.kind==='Trade'?0:m.direct});
     });
+  }
+  // Only explored Stone and Glass Orbs can flow to bottle crafting.
+  for(const m of items.values()) {
+    const bottle=m.customers.find(([n])=>n.a.kind==='Craft'&&n.a.name==='Glass Bottle');
+    if(!bottle) continue;
+    const others=m.customers.filter(c=>c!==bottle);
+    const explored=nodes.filter(n=>exploreMethods.includes(n.a.kind)&&n.outputs.includes(m));
+    const qty=explored.reduce((sum,n)=>sum+n.a.q*n.a.flows[m.id],0);
+    const reserved=Math.min(1,bottle[1]/qty);
+    for(const n of nodes) for(const part of n.shares) if(part.m===m) {
+      const share=explored.includes(n)?reserved:0;
+      const rest=m.used-bottle[1];
+      part.m={...m,used:1,customers:[[bottle[0],share],...others.map(([c,q])=>[c,rest>0?q/rest*(1-share):0])]};
+    }
   }
   const unassigned={AP:0,LN:0};
   for(const source of nodes) {
@@ -405,6 +436,77 @@ function masteryUsage(data,s,plan) {
   return {rows,unassigned};
 }
 
+// Build one inventory ledger for the entire timeline. Credit each mastery
+// once, then allocate stock, trades and surplus outputs to their consumers.
+function sourceLedger(data,s,plan) {
+  const book=new Map(Object.entries(data.items).map(([id,[name]])=>[id,{
+    name,used:0,reserve:0,stock:s.stock[name]||0,outputs:[],earned:[],supply:[],bottles:[]
+  }]));
+  for(const a of plan.actions) for(const [id,v] of Object.entries(a.flows)) {
+    const m=book.get(id);
+    if(!m) continue;
+    if(v>0) m.outputs.push({a,n:a.q*v});
+    else {
+      m.used-=a.q*v;
+      if(a.kind==='Craft'&&a.name==='Glass Bottle') m.reserve-=a.q*v;
+    }
+  }
+  function draw(pool,wanted,result) {
+    const available=pool.reduce((n,r)=>n+r.n,0);
+    if(available<=0||wanted<=1e-7) return wanted;
+    const share=Math.min(1,wanted/available);
+    for(const r of pool) {
+      const n=r.n*share;
+      if(n>1e-7) result.push({a:r.a,n});
+      r.n-=n;
+    }
+    return Math.max(0,wanted-available);
+  }
+  for(const g of plan.goals) {
+    const m=book.get(g.id);
+    const earning=m.outputs.filter(r=>r.a.earns);
+    let remaining=draw(earning.filter(r=>!exploreMethods.includes(r.a.kind)&&!['LN','Craft'].includes(r.a.kind)),
+      Math.max(0,g.work-(g.tasteBonus||0))/s.mastery,m.earned);
+    draw(earning,remaining,m.earned);
+    const earned=m.earned.reduce((n,r)=>n+r.n,0);
+    if(earned) m.outputs.push({a:{kind:'Mastery',name:m.name},n:earned});
+  }
+  for(const m of book.values()) {
+    if(m.reserve) draw(m.outputs.filter(r=>exploreMethods.includes(r.a.kind)),m.reserve,m.bottles);
+    let need=m.used-m.reserve;
+    need=draw(m.outputs.filter(r=>['Trade','Purchase','Craft'].includes(r.a.kind)),need,m.supply);
+    if(m.stock) need=draw([{a:{kind:'Stock',name:m.name},n:m.stock}],need,m.supply);
+    draw(m.outputs,need,m.supply);
+  }
+  return book;
+}
+
+function masteryRecipe(data,s,book,goal) {
+  const rows=new Map();
+  function visit(id,qty,from,depth) {
+    const [name,recipe]=data.items[id],m=book?.get(id);
+    if(!rows.has(id)) rows.set(id,{id,name,depth,parents:new Set(),sources:new Map(),qty:0,crafts:0});
+    const row=rows.get(id);
+    row.depth=Math.min(row.depth,depth);
+    if(from) row.parents.add(from);
+    const bottle=from==='Glass Bottle';
+    const pool=!m?[]:!depth?m.earned:bottle?m.bottles:m.supply;
+    const total=pool.reduce((n,r)=>n+r.n,0);
+    if(!depth) qty=total;
+    row.qty+=qty;
+    let crafts=0;
+    if(total&&qty) for(const {a,n} of pool) {
+      const q=qty*n/total;
+      row.sources.set(a,(row.sources.get(a)||0)+q);
+      if(a.kind==='Craft') crafts+=q/a.flows[id];
+    }
+    row.crafts+=crafts;
+    for(const [child,count] of Object.entries(recipe)) visit(child,crafts*count,name,depth+1);
+  }
+  visit(goal.id,0,null,0);
+  return [...rows.values()].sort((a,b)=>a.depth-b.depth);
+}
+
 function solveClimb(highs, data, s, days) {
   const goals = climbGoals(data,s), vars = [], rows = new Map(), integers = [];
   function row(key, min) {
@@ -436,17 +538,35 @@ function solveClimb(highs, data, s, days) {
   variable('Purchase','PJ',s.pj,null,{PJ:1});
   const gathered=addExploration(data,s,days,variable,row);
   for (const [k,[name,recipe,type]] of Object.entries(data.items)) {
-    if (s.daily[name]) variable('Passive',name,0,s.daily[name]*days,{[k]:1},true);
-    if (s.prices[name]) variable('Trade',name,s.tu/s.mailbox,null,{[k]:1,AP:-s.prices[name]/1000});
+    if (s.daily[name]&&name!=='Glass Bottle') variable('Passive',name,0,s.daily[name]*days,{[k]:1},true);
+    const offer=marketRate(data,s,name);
+    if(offer?.price&&offer.limit!==0) {
+      if(offer.unit==='gold') variable('Purchase',name,offer.price/1000,offer.limit??null,{[k]:1});
+      else variable('Trade',name,s.tu/s.mailbox,offer.limit??null,{[k]:1,AP:-offer.price/1000});
+    }
     if (Object.keys(recipe).length) {
-      const flows = {[k]:s.craft};
+      const kitchen=type==='meal';
+      const flows = {[k]:kitchen?1:s.craft};
       for (const [i,n] of Object.entries(recipe)) flows[i]=-n;
-      variable('Craft',name,0.000000001,null,flows,true);
-    } else if (!gathered.has(k) && !['Apple','Orange','Lemon','Antler'].includes(name)) {
+      const cap=kitchen&&s.limits?.[name]!=null?s.limits[name]*days:null;
+      const v=variable('Craft',name,0.000000001,cap,flows,true);
+      if(name==='Mushroom Stew'&&rows.has('m'+k)) {
+        const bonus=7*(s.farm?.stewTastes??5);
+        if(bonus) rows.get('m'+k).terms.push([bonus,v]);
+      }
+    } else if (!gathered.has(k) && !['Apple','Orange','Lemon','Antler','Glass Bottle'].includes(name)) {
       const limit=s.limits?.[name];
       variable(type==='crop'?'Grow':'Other',name,(s.values[name]||0)/1000+0.00000001,
         limit==null?null:limit*days,{[k]:1},true);
     }
+  }
+  // Reserve actual explored inputs for every newly crafted bottle. The
+  // ordinary balance still consumes them, so they cannot fund a second craft.
+  const bottle=vars.find(v=>v.kind==='Craft'&&v.name==='Glass Bottle');
+  if(bottle) for(const [id,n] of Object.entries(bottle.flows)) if(n<0) {
+    const terms=vars.filter(v=>exploreMethods.includes(v.kind)&&v.flows[id]>0)
+      .map(v=>[v.flows[id],v.id]);
+    rows.set('bottle'+id,{min:0,terms:[...terms,[n,bottle.id]]});
   }
   // For diminishing savings the upper envelope of the linear segments is
   // exact at every integer PJ count. Fall back to ordered steps for rounding ties.
@@ -518,6 +638,8 @@ function solveClimb(highs, data, s, days) {
   }
   const actions=vars.map(v=>({...v,q:amount(v.id)})).filter(v=>v.q>1e-6 && !['Juice','Cost'].includes(v.kind));
   const sum=(kind,fn)=>actions.filter(a=>a.kind===kind).reduce((n,a)=>n+fn(a),0);
+  const stew=goals.find(g=>g.name==='Mushroom Stew');
+  if(stew) stew.tasteBonus=sum('Craft',a=>a.name===stew.name?a.q*7*(s.farm?.stewTastes??5):0);
   const spending=spendingReport(actions);
   const gold=spending.reduce((n,a)=>n+a.gold,0);
   const handling=sum('Trade',a=>a.q/s.mailbox);
@@ -530,4 +652,4 @@ function solveClimb(highs, data, s, days) {
     cider:sum('Cider',a=>a.q),taps:sum('Tap',a=>a.q),ap:sum('AP',a=>a.q),ln:sum('LN',a=>a.q),
     trade:sum('Trade',a=>-a.flows.AP*a.q),pj:goals.reduce((n,g)=>n+g.pj,0)};
 }
-if (typeof module!=='undefined') module.exports={climbDays,recommendClimb,prepareFarm,juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields,ciderCapacity,antlerCollections,masteryUsage};
+if (typeof module!=='undefined') module.exports={climbDays,recommendClimb,prepareFarm,juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields,ciderCapacity,antlerCollections,masteryUsage,marketRate,sourceLedger,masteryRecipe};
