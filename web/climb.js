@@ -269,7 +269,19 @@ const defaults={
   craft:['Craft yield',1.45],mastery:['Mastery ×',1.1],drops:['Items / AP',550],catches:['Fish / LN',550],
   mailbox:['Mailbox size',1250],tu:['Gold / TU',0.1]
 };
-const key=window.personal?'t350-private-'+personal[1].date:'t350-account';
+let key=window.personal?'t350-private-'+personal[1].date:'t350-account';
+async function sharedClimb(fragment) {
+  if(!/^#plan=[A-Za-z0-9_-]{43}$/.test(fragment)) throw Error('Open the complete planner link, including the part after #.');
+  const secret=Uint8Array.from(atob(fragment.slice(6).replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',secret));
+  const id=Array.from(digest.slice(0,16),n=>n.toString(16).padStart(2,'0')).join('');
+  const response=await fetch('climb-plans/'+id+'.bin');
+  if(!response.ok) throw Error('This planner link is unavailable. Check that the full link was copied.');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  const aes=await crypto.subtle.importKey('raw',secret,'AES-GCM',false,['decrypt']);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},aes,bytes.slice(12));
+  return {id,...JSON.parse(new TextDecoder().decode(plain))};
+}
 let data,state,plans=[],chosen=1,tab='Masteries',tableRows;
 function field(id,value,group='settings') {
   const min=id==='mailbox'||id==='ee'||group==='effectiveness'?1:['craft','mastery','drops','catches','pj','ap','ln'].includes(id)?0.001:0;
@@ -867,11 +879,16 @@ el('load').onchange=async e=>{
   catch(err){el('status').textContent='Cannot import account. '+err.message;}
   e.target.value='';
 };
+if(!window.personal) window.addEventListener('hashchange',event=>{
+  if([event.oldURL,event.newURL].some(url=>new URL(url).hash.startsWith('#plan='))) location.reload();
+});
 (async()=>{
-  if(window.personal) el('back').hidden=true;
-  data=window.personal?.[0]||await (await fetch('climb-data.json')).json();
+  const shared=!window.personal&&location.hash.startsWith('#plan=')?await sharedClimb(location.hash):null;
+  if(shared) key='t350-shared-'+shared.id;
+  if(window.personal||shared) el('back').hidden=true;
+  data=shared?.data||window.personal?.[0]||await (await fetch('climb-data.json')).json();
   let saved;
   try {saved=JSON.parse(localStorage.getItem(key));} catch {}
-  configure(saved||window.personal?.[1]||{});
-  if(saved||window.personal) await calculate();
+  configure(saved||shared?.account||window.personal?.[1]||{});
+  if(saved||shared||window.personal) await calculate();
 })().catch(err=>el('status').textContent='Unable to load planner. '+err.message);
