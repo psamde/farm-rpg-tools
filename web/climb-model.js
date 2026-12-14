@@ -308,6 +308,103 @@ function climbGoals(data, state) {
   }).sort((a,b) => a.levels[0][0]-b.levels[0][0]);
 }
 
+// Attribute the selected plan's actual AP and LN debits. Mastery and physical
+// demand overlap, so a unit that earns mastery can also enter a recipe.
+function masteryUsage(data,s,plan) {
+  const rows=new Map(plan.goals.map(g=>[g.id,{AP:0,LN:0,sources:new Map()}]));
+  const items=new Map();
+  function item(id) {
+    if(!items.has(id)) items.set(id,{id,stock:s.stock[data.items[id]?.[0]]||0,free:0,earned:0,
+      output:0,used:0,customers:[],work:0});
+    return items.get(id);
+  }
+  for(const g of plan.goals) item(g.id).work=g.work/s.mastery;
+  const nodes=[];
+  for(const a of plan.actions) {
+    const trace=['AP','LN','Trade','Craft','Cider','Tap','Eat','Drink','Use'].includes(a.kind);
+    const node={a,outputs:[],shares:[]};
+    if(trace) nodes.push(node);
+    for(const [id,v] of Object.entries(a.flows)) {
+      if(!data.items[id]&&!['AP','LN','stamina'].includes(id)) continue;
+      const m=item(id),q=v*a.q;
+      if(q>0) {
+        if(trace) node.outputs.push(m);
+        if(trace&&a.kind!=='Trade') m.output+=q;
+        else {
+          m.free+=q;
+          if(a.earns) m.earned+=q;
+        }
+      } else if(q<0&&trace) {
+        m.used-=q;
+        m.customers.push([node,-q]);
+      }
+    }
+  }
+  for(const m of items.values()) {
+    const own=Math.max(0,m.work-m.earned);
+    const need=Math.max(own,m.used-m.stock-m.free);
+    m.coverage=m.output?Math.min(1,need/m.output):0;
+    m.direct=need>0?own/need:0;
+  }
+  // Share each stretch of a run among the drops still needed. If one item
+  // needs 100% of a route and another needs 20%, they split the first 20%
+  // and the first item alone gets the remaining 80%.
+  for(const node of nodes) {
+    const {outputs,a}=node;
+    outputs.sort((x,y)=>x.coverage-y.coverage);
+    const end=outputs.at(-1)?.coverage||0;
+    let prev=0,share=0;
+    outputs.forEach((m,i)=>{
+      share+=(m.coverage-prev)/(outputs.length-i);
+      prev=m.coverage;
+      const fraction=outputs.length===1?1:end?share/end:0;
+      if(!fraction) return;
+      node.shares.push({m,fraction,direct:a.kind==='Trade'?0:m.direct});
+    });
+  }
+  const unassigned={AP:0,LN:0};
+  for(const source of nodes) {
+    const {a}=source,unit=a.kind==='LN'?'LN':'AP';
+    const debit=-a.flows[unit]*a.q;
+    if(!(debit>0)) continue;
+    // Follow actual recipe inputs, including supplies spent on drinks and
+    // nets. Iterate to handle fruit that funds more exploration in the Creek.
+    let left=debit;
+    for(const start of source.shares) {
+      const origin={unit,kind:a.kind,name:a.name,ingredient:data.items[start.m.id][0]};
+      const support={...origin,support:true};
+      let pending=new Map([[start,[debit*start.fraction,0]]]);
+      for(let i=0;i<200&&pending.size;i++) {
+        const next=new Map();
+        for(const [{m,direct},[recipe,supplies]] of pending) {
+          if(direct) {
+            const row=rows.get(m.id),amount=(recipe+supplies)*direct;
+            row[unit]+=amount;
+            if(recipe) row.sources.set(origin,(row.sources.get(origin)||0)+recipe*direct);
+            if(supplies) row.sources.set(support,(row.sources.get(support)||0)+supplies*direct);
+            left-=amount;
+          }
+          if(direct<1) for(const [customer,used] of m.customers) {
+            for(const share of customer.shares) {
+              const scale=(1-direct)*used/m.used*share.fraction;
+              if((recipe+supplies)*scale<=1e-11) continue;
+              // Once an ingredient funds a drink or net, keep that part
+              // separate even when its resulting drops enter another recipe.
+              const pair=next.get(share)||[0,0];
+              pair[customer.a.kind==='Craft'?0:1]+=recipe*scale;
+              pair[1]+=supplies*scale;
+              next.set(share,pair);
+            }
+          }
+        }
+        pending=next;
+      }
+    }
+    if(left>1e-6) unassigned[unit]+=left;
+  }
+  return {rows,unassigned};
+}
+
 function solveClimb(highs, data, s, days) {
   const goals = climbGoals(data,s), vars = [], rows = new Map(), integers = [];
   function row(key, min) {
@@ -315,7 +412,7 @@ function solveClimb(highs, data, s, days) {
   }
   function variable(kind, name, cost, cap, flows={}, earns=false) {
     const id = 'x'+vars.length;
-    vars.push({id,kind,name,cost,cap,flows});
+    vars.push({id,kind,name,cost,cap,flows,earns});
     for (const [k,v] of Object.entries(flows)) {
       rows.get(k).terms.push([v,id]);
       if (earns && v>0 && rows.has('m'+k)) rows.get('m'+k).terms.push([v*s.mastery,id]);
@@ -433,4 +530,4 @@ function solveClimb(highs, data, s, days) {
     cider:sum('Cider',a=>a.q),taps:sum('Tap',a=>a.q),ap:sum('AP',a=>a.q),ln:sum('LN',a=>a.q),
     trade:sum('Trade',a=>-a.flows.AP*a.q),pj:goals.reduce((n,g)=>n+g.pj,0)};
 }
-if (typeof module!=='undefined') module.exports={climbDays,recommendClimb,prepareFarm,juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields,ciderCapacity,antlerCollections};
+if (typeof module!=='undefined') module.exports={climbDays,recommendClimb,prepareFarm,juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields,ciderCapacity,antlerCollections,masteryUsage};

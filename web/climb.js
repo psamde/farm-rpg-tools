@@ -123,20 +123,19 @@ function showTargets(p) {
     l.key==='oak'?fmt(l.target/l.boost)+' paid × '+l.boost:
     l.key==='antlers'?fmt(a.reset)+' reset + '+fmt(a.noon)+' noon':
     l.key==='steel'?'Wire '+fmt(p.targets?.wire||0)+'/hr':l.key==='stone'?'Plus equal Sandstone':'')).join('');
-  const head='<div class="line"><h2>'+p.days+'-day production targets</h2><b>'+savings(p)+'</b></div>';
+  const opened=panel.querySelector('details')?.open||p.infeasible;
+  let headline='Check limits';
   let summary='<p class="warn">'+(p.error||'No plan fits these limits. Adjust your manual limits or overrides.')+'</p>';
   if(!p.infeasible) {
     const ln=p.actions.find(a=>a.kind==='Craft'&&a.name==='Large Net');
-    const stats=[['Recorded farm',p.baseline.infeasible?'No plan':fmt(p.baseline.gold)+' gold'],
-      ['Estimated silver',p.silver?silverText(p.silver):'0'],['Craft AP / day',fmt(p.creek.apMade/p.days)],
-      ['Craft LN / day',fmt((ln?.q||0)*state.craft/p.days)]];
-    summary='<div class="grid">'+stats.map(([label,n])=>'<div><small>'+label+'</small><strong>'+n+'</strong></div>').join('')+'</div>'+
-      '<small>Savings compare purchase gold against the recorded farm. Missing rates start at zero except linked Steelworks output. Targets assume day-one upgrades, orchard access and '+precise(p.targets.hickory)+' h/day of Hickory without a meal cost.</small>';
+    headline=(p.silver?silverText(p.silver):'0')+' silver · craft '+fmt(p.creek.apMade/p.days)+' AP and '+fmt((ln?.q||0)*state.craft/p.days)+' LN/day';
+    summary='<p>'+(p.baseline.infeasible?'Recorded farm exceeds limits.':'Recorded farm costs '+fmt(p.baseline.gold)+' gold.')+
+      ' Assumes upgrades on day one and '+precise(p.targets.hickory)+' h/day of Hickory.</p>';
     if(p.targets.antlers>(state.farm.antlers||0)) summary+='<p class="warn">This plan needs '+fmt(p.targets.antlers)+' gross antlers at reset, about '+fmt(p.targets.antlers/10)+' combined raptor levels. The silver estimate excludes raptor capacity.</p>';
   }
   const recorded=lines.find(l=>l.key==='antlers').start;
-  panel.innerHTML=head+summary+
-    '<details open><summary>Production rates and overrides</summary><p>Set a total for this timeline or leave it on Auto. Oak is the hourly rate after perks, before Hickory. Targets round up to a paid level. Each three Steel add one Wire.</p>'+
+  panel.innerHTML='<details'+(opened?' open':'')+'><summary>Production targets &amp; overrides <small>'+headline+'</small></summary>'+summary+
+    '<small>Overrides apply to '+p.days+' days. Oak includes perks before Hickory and rounds up to a paid level. Each three Steel add one Wire.</small>'+
     '<div class="wrap"><table><thead><tr><th>Production</th><th>Target</th><th>Override</th><th>Starting</th><th>Output / day</th><th>Silver</th></tr></thead><tbody>'+
     entries+row('hickory','Hickory','hours / day',state.farm.hickory||0,p.targets?.hickory,null,0)+
     '</tbody></table></div><section style="margin-top:14px"><button class="active" data-apply="apply">Apply to '+p.days+' days</button>'+
@@ -350,10 +349,11 @@ function summary() {
   const goals=climbGoals(data,state), todo=goals.filter(g=>g.gap);
   const missing=goals.filter(g=>state.progress[g.name]==null).length;
   const levels=todo.flatMap(g=>g.levels.filter(([,t])=>t>g.current).map(([f,t])=>({f,t,...g}))).sort((a,b)=>a.f-b.f);
-  el('summary').innerHTML=[['Masteries left',todo.length+' / '+goals.length],['Mastery remaining',fmt(todo.reduce((a,g)=>a+g.gap,0))],['Missing counts',missing],['Floors with gaps',new Set(levels.map(l=>l.f)).size+' / 50']].map(([label,v])=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>').join('');
+  el('summary').textContent=todo.length+' of '+goals.length+' masteries remaining · '+
+    fmt(todo.reduce((a,g)=>a+g.gap,0))+' mastery to earn'+(missing?' · '+missing+' missing counts':'');
   const prior=Object.entries(state.earlier).filter(([,n])=>n<1e6);
   el('next').innerHTML=(prior.length?'<small class="warn">'+prior.length+' pre-T300 masteries still assumed complete · review in Account</small>':'')+
-    (levels.length?'<h2>Next mastery gate · T'+levels[0].f+'</h2>'+levels.filter(l=>l.f===levels[0].f).map(l=>safe(l.name)+' <b>+'+fmt(l.t-l.current)+'</b> '+(state.progress[l.name]==null?'(check count)':'')).join(' &nbsp; · &nbsp; '):'All listed mastery gates met.');
+    (levels.length?'Next · T'+levels[0].f+' · '+levels.filter(l=>l.f===levels[0].f).map(l=>safe(l.name)+' <b>+'+fmt(l.t-l.current)+'</b> '+(state.progress[l.name]==null?'(check count)':'')).join(' &nbsp; · &nbsp; '):'All listed mastery gates met.');
 }
 function table(headers,rows) {
   const cell=v=>typeof v==='object'?v.html:safe(v);
@@ -365,6 +365,99 @@ function edit(name,group) {
   const value=state[group][name]??'';
   return {value,html:field(name,value,group)};
 }
+const usageCache=new WeakMap();
+let masterySort='floor',descending=true;
+function planUsage(plan) {
+  if(!usageCache.has(plan)) usageCache.set(plan,masteryUsage(data,state,plan));
+  return usageCache.get(plan);
+}
+function usageText(n) {
+  if(n>0&&n<.01) return '&lt;0.01';
+  return n>=100?Math.round(n).toLocaleString('en-US'):precise(n);
+}
+function masteryTable(plan,goals,matches) {
+  const usage=plan&&planUsage(plan),filter=el('filter').selectedIndex;
+  const visible=goals.filter(g=>matches(g.name)&&[g.gap,true,state.progress[g.name]==null,g.pj][filter]);
+  const value=(g,unit)=>usage.rows.get(g.id)[unit];
+  if(plan&&masterySort!=='floor') {
+    visible.sort((a,b)=>(value(a,masterySort)-value(b,masterySort))*(descending?-1:1));
+  }
+  const total=unit=>visible.reduce((n,g)=>n+value(g,unit),0);
+  const peak=unit=>Math.max(0,...goals.map(g=>value(g,unit)));
+  const maxima=plan?{AP:peak('AP'),LN:peak('LN')}:{};
+  function header(key,label) {
+    if(!plan) return '<th>'+label+'</th>';
+    const active=key===masterySort;
+    const order=key==='floor'?'ascending':descending?'descending':'ascending';
+    const icon=key==='floor'?'':active?(descending?' ↓':' ↑'):' ↕';
+    return '<th aria-sort="'+(active?order:'none')+'"><button class="sort '+key.toLowerCase()+(active?' selected':'')+
+      '" data-sort="'+key+'" title="'+(key==='floor'?'Restore floor order':'Sort by '+label)+'">'+label+icon+'</button></th>';
+  }
+  function amount(g,unit) {
+    if(!plan) return '—';
+    const n=value(g,unit);
+    if(!n) return '<span class="zero">0</span>';
+    return '<button class="usage '+unit.toLowerCase()+'" data-usage="'+unit+'" data-goal="'+g.id+
+      '" style="--fill:'+100*n/maxima[unit]+'%" aria-label="'+safe(g.name)+' · '+precise(n)+' '+unit+
+      ' · show sources">'+usageText(n)+'</button>';
+  }
+  tableRows=[['Item','Gate(s)','Expected AP','Expected LN','Current','Gap','Work before PJ','Reach total','PJ','Item cap']];
+  const body=visible.map(g=>{
+    const gates=g.levels.map(([f,t])=>'T'+f+' '+(t===1e5?'GM':'MM')).join(' · ');
+    const exported=unit=>plan?Number(value(g,unit).toFixed(6)):'';
+    const current=edit(g.name,'progress'),cap=edit(g.name,'itemCaps');
+    tableRows.push([g.name,gates,exported('AP'),exported('LN'),current.value,g.gap,g.work??'',g.before??'',g.pj??'',cap.value]);
+    return '<tr><td>'+safe(g.name)+'<small>'+gates+'</small></td><td>'+amount(g,'AP')+'</td><td>'+amount(g,'LN')+
+      '</td><td>'+current.html+'</td><td>'+fmt(g.gap)+'</td><td>'+(plan?fmt(g.before)+(g.pj?'<small>+'+fmt(g.work)+' to earn</small>':''):'—')+
+      '</td><td>'+(g.pj??'—')+'</td><td>'+cap.html+'</td></tr>';
+  }).join('');
+  const footer=plan&&visible.length?'<tfoot><tr><td>'+visible.length+' shown</td><td class="ap">'+usageText(total('AP'))+
+    '</td><td class="ln">'+usageText(total('LN'))+'</td><td colspan="3"></td><td>'+visible.reduce((n,g)=>n+g.pj,0)+'</td><td></td></tr></tfoot>':'';
+  el('results').innerHTML='<table class="masteries"><thead><tr>'+header('floor','Item / floor')+
+    header('AP','Expected AP')+header('LN','Expected LN')+
+    '<th>Current</th><th>Gap</th><th title="Reach this mastery before applying the planned juice">Before PJ</th>'+
+    '<th>PJ</th><th title="Blank uses the global limit. Zero disables juice for this item.">PJ cap</th></tr></thead><tbody>'+
+    body+'</tbody>'+footer+'</table>'+(body?'':'<p>No matching masteries.</p>');
+  el('note').textContent=plan?plan.days+' days · Total use includes AP trades. Shared drops count once. Sort by AP or LN and select an amount for sources.':
+    'Calculate to see expected use. Leave PJ cap blank for the global limit or set it to 0 to skip juice.';
+  if(plan&&(usage.unassigned.AP||usage.unassigned.LN)) {
+    el('flowNote').innerHTML='<small class="warn">Outside mastery rows · '+usageText(usage.unassigned.AP)+' AP and '+usageText(usage.unassigned.LN)+' LN.</small>';
+  }
+}
+function showUsage(plan,id,unit) {
+  const g=plan.goals.find(g=>g.id===id),row=planUsage(plan).rows.get(id);
+  const sources=[...row.sources].filter(([source])=>source.unit===unit).sort((a,b)=>b[1]-a[1]);
+  const budget=unit==='AP'?plan.ap+plan.trade:plan.ln;
+  el('usageTitle').textContent=g.name+' · '+unit;
+  const recipe=sources.filter(([o])=>!o.support),supplies=sources.filter(([o])=>o.support);
+  const sum=list=>list.reduce((n,[,q])=>n+q,0);
+  function breakdown(list) {
+    const lines=list.filter(([,q])=>q>=.01);
+    const small=sum(list.slice(lines.length));
+    return '<div class="wrap"><table><thead><tr><th>Source</th><th>Ingredient</th><th>'+unit+'</th></tr></thead><tbody>'+
+      lines.map(([source,q])=>'<tr><td>'+safe(source.kind==='Trade'?'Trade':source.name)+'</td><td>'+safe(source.ingredient)+
+        '</td><td>'+precise(q)+'</td></tr>').join('')+
+      (small?'<tr><td colspan="2">Smaller shares</td><td>'+usageText(small)+'</td></tr>':'')+'</tbody></table></div>';
+  }
+  el('usageBody').innerHTML='<p><b>'+usageText(row[unit])+' '+unit+'</b> over '+plan.days+' days · '+usageText(row[unit]/plan.days)+
+    '/day · '+usageText(row[unit]*100/budget)+'% of all '+unit+' used</p>'+
+    (recipe.length?'<b>Mastery &amp; ingredients · '+usageText(sum(recipe))+' '+unit+'</b>'+breakdown(recipe):'')+
+    (supplies.length?'<details'+(recipe.length?'':' open')+'><summary>Drinks &amp; nets · '+usageText(sum(supplies))+' '+unit+
+      '</summary>'+breakdown(supplies)+'</details>':'')+
+    '<small>Each run is split among drops still needed. Drinks and nets include the supplies used to gather those drops. Removing a goal can change the best routes.</small>';
+  el('usageDetail').showModal();
+}
+el('results').addEventListener('click',event=>{
+  const {sort,usage,goal}=event.target.dataset;
+  if(tab!=='Masteries'||!plans[chosen]) return;
+  if(sort) {
+    descending=sort===masterySort?!descending:true;
+    masterySort=sort;
+    render();
+    el('results').scrollTop=0;
+    el('results').querySelector('[data-sort="'+sort+'"]').focus({preventScroll:true});
+  } else if(usage) showUsage(plans[chosen],goal,usage);
+});
 function energyTable(plan,matches) {
   const c=plan.creek;
   const supplied=c.eaten*15+c.drunk*100;
@@ -402,12 +495,7 @@ function render() {
   el('filter').hidden=tab!=='Masteries';
   el('csv').hidden=false;
   const note=t=>el('note').textContent=t;
-  if(tab==='Masteries') {
-    note('Edit current mastery. Set an item cap to 0 to rule out juice, or leave it blank for the global limit. Reach the listed total before using the full PJ allocation.');
-    const filter=el('filter').selectedIndex;
-    return table(['Item','Gate(s)','Current','Gap','Work before PJ','Reach total','PJ','Item cap'],goals.filter(g=>matches(g.name)&&[g.gap,true,state.progress[g.name]==null,g.pj][filter]).map(g=>[
-      g.name,g.levels.map(([f,t])=>'T'+f+' '+(t===1e5?'GM':'MM')).join(' · '),edit(g.name,'progress'),fmt(g.gap),plan?fmt(g.work):'—',plan?fmt(g.before):'—',g.pj??'—',edit(g.name,'itemCaps')]));
-  }
+  if(tab==='Masteries') return masteryTable(plan,goals,matches);
   if(tab==='Floors') {
     note('Each gate uses actual counts. The same item can appear twice. Only its highest target contributes to the total gap.');
     return table(['Floor','Item','Tier','Current','Still needed'],goals.flatMap(g=>g.levels.map(([f,t])=>['T'+f,g.name,t===1e5?'GM':'MM',state.progress[g.name]==null?'Unknown':fmt(g.current),fmt(Math.max(0,t-g.current))])).filter(r=>matches(r.join(' '))).sort((a,b)=>a[0].localeCompare(b[0])));
@@ -513,8 +601,8 @@ function showAudit(plan) {
   const {spending,days,creek:c}=plan;
   const rates=[state.ap,state.ln,state.pj,state.energy.ciderPrice,state.energy.ojPrice];
   const labels=['Arnold Palmer','Large Net','Pumpkin Juice','Apple Cider','Orange Juice'];
-  el('auditSummary').textContent=days+'-day gold & exploration · '+
-    spending.slice(0,3).map(a=>a.name+' '+precise(a.gold)+' g').join(' · ');
+  el('auditSummary').innerHTML='Gold &amp; exploration <small>'+
+    spending.filter((a,i)=>i<3||a.gold).map(a=>a.name+' '+precise(a.gold)+' g').join(' · ')+'</small>';
   const rows=spending.map(({q,gold},i)=>'<tr><td>'+labels[i]+'</td><td>'+precise(q)+'</td><td>'+
     precise(q/days)+'</td><td>'+(rates[i]?precise(rates[i])+(i===2?' each':' / 1k'):'Off')+
     '</td><td>'+precise(gold)+'</td><td>'+precise(gold/days)+'</td></tr>').join('');
@@ -539,7 +627,7 @@ function cards() {
   el('comparison').hidden=false;
   el('compareResult').innerHTML='';
   el('scenarios').innerHTML=plans.map((p,i)=>'<button data-idx="'+i+'" class="'+(chosen===i?'active':'')+'">'+p.days+' days'+
-    (p.infeasible?'<strong>Over limits</strong><small>Review overrides and supply limits</small>':'<strong>'+fmt(p.gold)+' gold</strong><b>'+savings(p)+'</b><small>'+fmt(p.creek.apBought)+' AP bought · '+fmt(p.ap+p.trade)+' used incl. trades</small><small>'+fmt(p.cider)+' Cider · '+fmt(p.ln)+' LN · '+p.pj+' PJ</small>')+'</button>').join('');
+    (p.infeasible?'<strong>Over limits</strong>':'<strong>'+fmt(p.gold)+' gold</strong><b>'+savings(p)+' vs current farm</b>')+'</button>').join('');
   render();
 }
 async function calculate() {
@@ -561,7 +649,7 @@ async function calculate() {
     }
     plans=results;
     if(plans[chosen].infeasible) chosen=Math.max(0,plans.findIndex(p=>!p.infeasible));
-    el('status').textContent='Choose a timeline for its farm targets. Unpriced work is unlimited unless capped in Supplies.';
+    el('status').textContent='';
     cards();
   } catch(e) {el('status').textContent='Calculation failed. '+e.message;}
   finally {el('solve').disabled=el('farmSolve').disabled=el('energySolve').disabled=false;}

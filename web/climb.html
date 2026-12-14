@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T350 climb v0.1.113</title>
+<title>T350 climb v0.1.114</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d191b;color:#f1f5ea;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
 main,header{width:min(1160px,94%);margin:auto}header,section,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -10,7 +10,7 @@ button,input,select,.button{font:inherit;color:inherit;background:#203335;border
 button,.button,summary,select{cursor:pointer}button:hover,.button:hover{border-color:#bde58c}
 .active,#solve{background:#bde58c;color:#14241d;border-color:transparent;font-weight:650}h1{font-size:clamp(32px,5vw,47px);letter-spacing:-.04em;margin:0}h2{font-size:20px;margin:0}
 p,small,th,label,#status{color:#b1c6c3}p{margin:6px 0 16px}small{display:block;font-size:13px}
-.hero{margin:28px 0 16px;justify-content:space-between}.tag{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#bde58c;font-weight:bold}
+.hero{margin:16px 0 10px;justify-content:space-between}.hero h1{font-size:clamp(28px,4vw,36px)}
 .panel,details{padding:18px;border:1px solid #304648;background:#152628;border-radius:14px;margin:14px 0}
 .farmline{display:flex;flex-wrap:wrap;gap:8px 22px;margin:10px 0}.farmline span{white-space:nowrap}
 details h2{margin-top:20px;font-size:17px}details summary{font-weight:650}
@@ -25,12 +25,19 @@ details details{background:#102022}#compareResult{margin-top:12px}
 #audit tfoot{background:#203335;font-weight:650}#audit p{margin-bottom:8px}
 #pieEffect{border-left:3px solid #bde58c;background:#102022;padding:10px 14px;margin-top:12px}
 #pieEffect:empty{display:none}
-#scenarios{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#scenarios button{text-align:left;padding:16px;background:#172b2c;color:inherit}
-#scenarios .active{border:2px solid #bde58c;background:#22392f}#scenarios strong{display:block;font-size:24px}
+#scenarios{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#scenarios button{text-align:left;padding:10px 14px;background:#172b2c;color:inherit}
+#scenarios .active{border:2px solid #bde58c;background:#22392f}#scenarios strong{font-size:20px;margin-left:10px}
+#scenarios b{display:block;font-size:13px;font-weight:500}
+#audit,#recommendations>details,#setup,#comparison{margin:8px 0;padding:10px 14px}
+@media(min-width:1050px){
+  #options:has(#audit:not([hidden])):not(:has(>details[open],#recommendations>details[open])){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;margin-top:8px}
+  #options:has(#audit:not([hidden])):not(:has(>details[open],#recommendations>details[open])) details{margin:4px 0}
+}
+#audit summary,#recommendations summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#audit summary:before,#recommendations summary:before{content:'▸'}
+#audit[open] summary:before,#recommendations details[open] summary:before{content:'▾'}
+summary small{font-weight:450}
 #recommendations:empty{display:none}
-#recommendations .line{justify-content:space-between}
-#recommendations .grid>div{background:#102022;padding:12px;border-radius:10px}
-#recommendations strong{display:block;font-size:19px}
 #recommendations td{padding:7px 12px}
 #recommendations td:first-child{position:sticky;left:0;background:#192d2e}
 #recommendations th:first-child{left:0;z-index:1}
@@ -45,27 +52,43 @@ nav{margin:22px 0 14px;gap:6px}.wrap{overflow:auto;max-height:70vh;border-radius
 table{width:100%;border-collapse:collapse;text-align:right;background:#132325;white-space:nowrap}td,th{padding:10px 14px;border-bottom:1px solid #2b3c3e}
 th{position:sticky;top:0;background:#203335;font-size:13px}td:first-child,th:first-child{text-align:left}tr:hover{background:#1b3032}
 td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid #bde58c}.warn{color:#ffcb83}#status{margin:10px 0}
-#summary strong{font-size:23px;display:block}#summary{margin-bottom:20px}footer{margin:24px 0 60px}
+#status:empty{display:none}#summary{color:#b1c6c3}#next{font-size:14px}
+footer{margin:24px 0 60px}#note{margin:8px 0;font-size:13px}
+.masteries td,.masteries th{padding:6px 9px}.masteries input{width:98px}
+.masteries td:last-child input{width:64px}.masteries td:first-child{position:sticky;left:0;background:#172b2c;z-index:1}
+.masteries th{z-index:2}.masteries th:first-child{left:0;z-index:3}
+.masteries tfoot td{position:sticky;bottom:0;background:#203335;font-weight:600;z-index:2}
+.masteries tfoot td:first-child{z-index:3;background:#203335}
+.masteries .sort{background:none;border:0;padding:4px 0;font-weight:650}
+.sort:hover,.sort.selected{color:#fff}.ap{--ink:#c1e993;--wash:#47753c77}.ln{--ink:#87d8f6;--wash:#277ba077}
+.usage,.sort{color:var(--ink)}.usage{display:block;width:100%;min-width:94px;padding:5px 8px;text-align:right;font-weight:600;border:1px solid transparent;border-radius:5px;background:linear-gradient(to right,var(--wash) var(--fill),transparent var(--fill))}
+.zero{color:#819893;padding-right:9px}
+#usageDetail{background:#152628;border:1px solid #526969;color:inherit;border-radius:16px;padding:20px;width:min(560px,96vw)}
+#usageDetail::backdrop{background:#050e10bb}#usageDetail header{width:100%;padding:0 0 12px;justify-content:space-between}
+#usageDetail .wrap{max-height:46vh;margin:12px 0}#usageDetail td{padding:7px 10px}
+#usageDetail details{padding:8px 12px}#usageDetail details .wrap{margin:8px 0 0}
+@media(max-width:680px){.masteries td:first-child,.masteries th:first-child{min-width:100px;max-width:120px;white-space:normal}.masteries td,.masteries th{padding:5px 4px;font-size:13px}.usage{min-width:76px}#scenarios b{display:inline;margin-left:10px}}
 @media(max-width:680px){#scenarios{grid-template-columns:1fr}#scenarios strong{display:inline;font-size:18px;margin-left:10px}#scenarios button{padding:9px}td,th{padding:8px}nav button{font-size:14px;padding:7px}.panel{padding:12px}}
 </style></head>
-<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.113</span></strong>
+<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.114</span></strong>
 <a id="back" href="index.html">Exploration planner</a><button id="save">Export account</button>
 <label class="button">Import account<input type="file" id="load" accept=".json" hidden></label></header>
 <main>
-<section class="hero"><div><div class="tag">Tower • 301 – 350</div><h1>Your climb to 350</h1><small id="source"></small></div>
+<section class="hero"><div><h1>Your climb to 350</h1><small id="source"></small></div>
 <button id="solve">Calculate 60 / 90 / 120 days</button></section>
-<div class="grid" id="summary"></div>
-<div class="panel" id="next"></div>
+<div class="line"><small id="summary"></small><div id="next"></div></div>
 <div class="line budget"><label>Upgrade budget (T silver) <input aria-label="Upgrade budget in trillions" id="budget" data-id="budget" data-group="farm" type="number" step="any" min="0" placeholder="No limit"></label>
-<small>Calculate finds the lowest estimated gold cost for each timeline. Leave the budget blank to see full production targets. Enter 0 to skip silver upgrades.</small></div>
+<small>Blank allows all upgrades. Enter 0 to skip silver spending.</small></div>
 <div role="status" id="status"></div>
 <div id="scenarios"></div>
-<details id="audit" hidden open>
+<div id="options">
+<details id="audit" hidden>
 <summary id="auditSummary">Gold &amp; exploration</summary>
 <div id="auditBody"></div>
 <div id="pieEffect" role="status"></div>
 </details>
-<div id="recommendations" class="panel"></div>
+<div id="recommendations"></div>
+<details id="setup"><summary>Farm, stamina &amp; account settings</summary>
 <details id="energy"><summary>Whispering Creek, stamina &amp; Apple Cider</summary>
 <div class="line" id="energyFlags"></div>
 <small>Exploring Effectiveness (EE) is the displayed value after Sprint Shoes. The default applies across standard zones unless overridden below. Wanderer reduces both stamina costs. Neigh saves another 20% on Cider only.</small>
@@ -75,7 +98,7 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 <div id="energyPreview"></div>
 <button id="energySolve" class="active">Apply and recalculate</button>
 </details>
-<details id="production"><summary>Optional · current farm, production limits, perks &amp; other sources</summary>
+<details id="production"><summary>Production, perks &amp; pets</summary>
 <div id="farmFields"></div>
 <div id="farmPreview" class="farmline"></div>
 <details><summary>Pet levels, treats &amp; bonus points</summary>
@@ -92,18 +115,23 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 <p>AP and LN yields are total items per use. Craft yield includes bonus output. The mastery multiplier applies to new production, drops and collections. Stock and trades give no mastery. TU values the time to receive one mailbox of ingredients.</p>
 <div id="locations"></div><div id="earlier"></div>
 </details>
-<details id="comparison"><summary>Canoe &amp; Oak · compare stamina, juice and farm upgrades</summary>
+</details>
+<details id="comparison"><summary>Compare Canoe, Oak &amp; stamina options</summary>
 <p>Each row recalculates farm targets for the selected timeline while keeping your overrides, except where the row specifies a change. Gold is the optimization goal. Score also counts trade effort, manual work and Borgen Buck values.</p>
 <section><button id="compareEnergy">Compare stamina</button><button id="compare">Compare farm upgrades</button></section><div id="compareResult"></div>
 </details>
+</div>
 <nav id="tabs"></nav>
 <section><input type="search" id="search" placeholder="Find an item or place" aria-label="Filter list"><select id="filter" aria-label="Mastery filter"><option>Unfinished</option><option>All items</option><option>Missing counts</option><option>Juice only</option></select><button id="csv">Download table</button></section>
 <p id="note"></p><div id="flowNote"></div><div class="wrap" id="results"></div>
-<footer><p class="warn">Planning estimates only. Gold covers AP, Large Nets, Pumpkin Juice, Cider and Orange Juice purchases. Review unpriced work before spending.</p>
-<small>Uses the supplied 301–350 list and the September 2026 Buddy Farm catalog. Expected drops assume Iron Depot, Runecube, unfrozen nets and normal locations. Edit access above. Trades assume unlimited availability at entered prices. Daily figures are averages over the whole climb. Upgrade costs use groups of levels and estimated price increases. Check your next upgrade price in game. Only antler collections model inventory space. Tower silver and AK, milestone timing, meal upkeep and playtime are outside this model. Check actual mastery before applying juice. Changes save in this browser when storage is available. Export a backup before moving files.</small></footer>
+<dialog id="usageDetail" aria-labelledby="usageTitle">
+<header><h2 id="usageTitle"></h2><form method="dialog"><button>Close</button></form></header>
+<div id="usageBody"></div></dialog>
+<footer><details><summary>Planning assumptions &amp; limits</summary>
+<small>Uses the supplied 301–350 list and September 2026 Buddy Farm catalog. Assumes Iron Depot, Runecube, unfrozen nets and unlimited trades at entered prices. Only antler collections model inventory limits. Upgrade silver is estimated. Tower silver, AK, milestone timing, meals and playtime are excluded. Check unpriced work and mastery before spending. Changes save locally when available. Export a backup before moving files.</small></details></footer>
 </main>
 <!--private-->
-<script src="vendor/highs/highs.js?v=0.1.113"></script>
-<script src="climb-model.js?v=0.1.113"></script>
-<script src="climb.js?v=0.1.113"></script>
+<script src="vendor/highs/highs.js?v=0.1.114"></script>
+<script src="climb-model.js?v=0.1.114"></script>
+<script src="climb.js?v=0.1.114"></script>
 </body></html>

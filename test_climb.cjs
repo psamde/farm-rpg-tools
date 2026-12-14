@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {juiceThreshold,climbGoals,solveClimb,farmOutput,petYield,oakLedger,explorationYields,energyDefaults,
-  climbDays,recommendClimb,antlerCollections,ciderCapacity}=require('./web/climb-model');
+  climbDays,recommendClimb,antlerCollections,ciderCapacity,masteryUsage}=require('./web/climb-model');
 const data=require('./web/climb-data.json');
 const base={progress:{},stock:{},daily:{},values:{},prices:{},ownedAP:0,ownedLN:0,ownedPJ:0,
   cap:126,mastery:1.1,craft:1.45,drops:550,catches:550,ap:40,ln:6.88,pj:240,tu:.1,mailbox:1250};
@@ -66,6 +66,43 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   assert.equal(p.spending.find(a=>a.name==='PJ').gold,0);
   assert(Math.abs(p.spending.find(a=>a.name==='LN').gold-182*base.ln/1000)<1e-8);
   const full=solveClimb(highs,data,base,60);
+  function checkUsage(dataset,settings,plan) {
+    const {rows,unassigned}=masteryUsage(dataset,settings,plan);
+    assert.deepEqual(unassigned,{AP:0,LN:0});
+    for(const unit of ['AP','LN']) {
+      let total=0;
+      for(const g of plan.goals) {
+        const row=rows.get(g.id);
+        const fromSources=[...row.sources].reduce((n,[origin,q])=>n+(origin.unit===unit?q:0),0);
+        assert(Math.abs(fromSources-row[unit])<1e-6);
+        assert(row[unit]>=0);
+        if(!g.work) assert.equal(row[unit],0);
+        total+=row[unit];
+      }
+      assert(Math.abs(total-(unit==='AP'?plan.ap+plan.trade:plan.ln))<1e-5);
+    }
+    return rows;
+  }
+  checkUsage(data,base,full);
+  // A shared lake trip catches both items for the first 20 nets. The
+  // remaining 80 nets contribute exclusively to the larger requirement.
+  const lake={items:{1:['A',{},'item'],2:['B',{},'item']},goals:{1:[[301,100]],2:[[302,20]]},
+    routes:[['Lake','LN',{1:.5,2:.5}]]};
+  const rates={...base,craft:1,mastery:1,cap:0,catches:2,drops:1,ownedLN:100};
+  const shared=checkUsage(lake,rates,solveClimb(highs,lake,rates,90));
+  assert.equal(shared.get('1').LN,90);
+  assert.equal(shared.get('2').LN,10);
+  const done={...rates,progress:{B:20}};
+  assert.equal(checkUsage(lake,done,solveClimb(highs,lake,done,90)).get('1').LN,100);
+  // A earns mastery for the first 100 units. Only additional exploration
+  // and AP traded for ingredients flow through the recipe for B.
+  const inputs={...rates,prices:{C:500},daily:{A:10},stock:{A:5}};
+  const chain={items:{1:['A',{},'item'],2:['B',{1:2,3:1},'item'],3:['C',{},'item']},
+    goals:{1:[[301,100]],2:[[302,100]]},routes:[['Woods','AP',{1:1}],['Cave','AP',{3:1}]]};
+  const rolled=checkUsage(chain,inputs,solveClimb(highs,chain,inputs,1));
+  assert.equal(rolled.get('1').AP,90);
+  assert.equal(rolled.get('2').AP,145);
+  assert([...rolled.get('2').sources].some(([o,q])=>o.kind==='Trade'&&o.ingredient==='C'&&q===50));
   assert.deepEqual(full.spending.map(a=>a.name),['AP','LN','PJ','Apple Cider','Orange Juice']);
   const cost=full.actions.filter(a=>a.kind==='Purchase').reduce((n,a)=>n+a.q*a.cost,0);
   assert(Math.abs(cost-full.gold)<1e-6);
@@ -107,6 +144,11 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   assert.equal(daily.creek.apEquivalent,1);
   assert.equal(daily.creek.drops,404);
   assert.equal(daily.gold,0);
+  const ciderTrade={...rates,drops:404,prices:{'Apple Cider':500},
+    energy:{wanderer:0,cinnamon:false,ciderPrice:0,ojPrice:0,stamina:1010}};
+  const indirect=checkUsage(mini,ciderTrade,solveClimb(highs,mini,ciderTrade,1)).get('1');
+  assert.equal(indirect.AP,.5);
+  assert([...indirect.sources].some(([o,q])=>o.ingredient==='Apple Cider'&&o.support&&q===.5));
   const paid=staminaRun({pieDaily:10,ciderPrice:5,ojPrice:1},{});
   assert.equal(paid.spending.find(a=>a.name==='Apple Cider').gold,.005);
   assert.equal(paid.spending.find(a=>a.name==='Orange Juice').gold,.01);
@@ -122,6 +164,7 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
     rs3:4000,rs5:5000,wishes:40,grab:100},levels:{Seal:10,'Blue Dragon':8,Fox:7},
     noJuice:['Canoe']};
   const alt=solveClimb(highs,data,scenario,60);
+  checkUsage(data,scenario,alt);
   assert(alt.silver<=5.00001 && alt.silver>0);
   assert.equal(alt.goals.find(g=>g.name==='Canoe').pj,0);
   assert(alt.bucks<=14 && alt.bucks%2===0);
