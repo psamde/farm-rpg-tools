@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
-const {juiceThreshold,climbGoals,solveClimb,farmOutput,petYield,oakLedger,explorationYields,energyDefaults}=require('./web/climb-model');
+const {juiceThreshold,climbGoals,solveClimb,farmOutput,petYield,oakLedger,explorationYields,energyDefaults,
+  climbDays,recommendClimb}=require('./web/climb-model');
 const data=require('./web/climb-data.json');
 const base={progress:{},stock:{},daily:{},values:{},prices:{},ownedAP:0,ownedLN:0,ownedPJ:0,
   cap:126,mastery:1.1,craft:1.45,drops:550,catches:550,ap:40,ln:6.88,pj:240,tu:.1,mailbox:1250};
@@ -107,5 +108,35 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   assert(alt.actions.some(a=>a.kind==='Craft'&&a.name==='Large Net'));
   assert(alt.actions.some(a=>a.kind==='Craft'&&a.name==='Arnold Palmer'));
   assert( oakLedger(data,scenario,alt).reduce((n,[,v])=>n+v,0)>-.001);
-  console.log('T350 thresholds, shared supply, limits and all mastery balances passed');
+  assert.deepEqual(climbDays,[60,90,120]);
+  // Isolate the choice between silver upgrades and AP while keeping the
+  // normal production graph. A 90-day override must leave other plans alone.
+  const simple={...data,goals:{303:[[301,2400000]]},routes:[['Forest','AP',{303:1}]],rewards:[]};
+  const user={...base,mastery:1,cap:0,drops:100,energy:{enabled:false},farm:{oak:100,hickory:0,treeCap:0},
+    targets:{90:{oak:400,antlers:0}}};
+  const original=JSON.stringify(user);
+  const recommendations=climbDays.map(days=>recommendClimb(highs,simple,user,days));
+  assert.equal(JSON.stringify(user),original);
+  const [short,pinned,long]=recommendations;
+  assert.equal(pinned.targets.oak,400);
+  assert.equal(pinned.targets.antlers,0);
+  assert(pinned.gold>0 && pinned.saved>0);
+  for(const plan of [short,long]) {
+    assert(plan.targets.oak>=Math.ceil(2400000/(24*plan.days)));
+    assert(plan.targets.oak<=Math.ceil(2400000/(24*plan.days))+1);
+    assert(plan.gold<.02 && plan.saved>0);
+    assert.equal(plan.saved,plan.baseline.gold-plan.gold);
+  }
+  const constrained=recommendClimb(highs,simple,{...user,farm:{...user.farm,budget:.1}},60);
+  assert(constrained.silver<=.1 && constrained.silver>.05);
+  assert(constrained.gold>short.gold && constrained.gold<constrained.baseline.gold);
+  assert(recommendClimb(highs,simple,{...user,farm:{...user.farm,budget:.001}},90).infeasible);
+  const auto=recommendClimb(highs,data,{...base,farm:{antlerCap:10000,treeCap:500}},120);
+  assert(auto.targets.antlers<=10000 && auto.targets.trees<=500);
+  assert(auto.gold<=auto.baseline.gold+.02);
+  assert.equal(auto.targets.wire,Math.floor(auto.targets.steel/3));
+  assert(auto.lines.every(l=>l.daily>=0&&l.silver>=0));
+  const fixed=solveClimb(highs,data,{...base,goldFirst:true,farm:{...auto.targets,budget:0}},120);
+  assert(fixed.gold<=auto.gold+.02,'Recommended totals must support the modeled plan');
+  console.log('T350 thresholds, shared supply, limits, balances, gold savings and production targets passed');
 })();

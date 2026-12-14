@@ -3,15 +3,15 @@
 function farmOutput(s) {
   const f=s.farm||{}, saw=24+1.2*(f.hickory||0);
   function fruit(trees) {
-    const reset=Math.floor((trees||0)*(1+(f.forester||0)/100));
+    const reset=Math.floor((trees||0)*(100+(f.forester||0))/100);
     return reset+Math.floor(reset*(f.shaker||0)/100);
   }
-  const antlers=f.antlers||0;
+  const antlers=Math.min(f.antlers||0,f.antlerCap??Infinity);
   const daily={Lemon:fruit(f.trees),Apple:fruit(f.appleTrees),Orange:fruit(f.orangeTrees),
     Antler:antlers+Math.floor(antlers*(f.raptor||0)/100),
     Wood:saw*(f.wood||0),Board:saw*(f.board||0),Oak:saw*(f.oak||0),
     Steel:24*(f.steel??3*(f.wire||0)),'Steel Wire':24*(f.wire||0),Straw:144*(f.straw||0),
-    Stone:144*(f.stone||0),'Arnold Palmer':f.apDay||0,'Large Net':f.lnDay||0};
+    Stone:144*(f.stone||0),Sandstone:144*(f.stone||0),'Arnold Palmer':f.apDay||0,'Large Net':f.lnDay||0};
   const yieldRate=s.craft;
   const netWood=6*daily.Antler/yieldRate**2;
   return {daily,saw,ap:daily.Lemon*yieldRate**2/120,ln:daily.Antler*yieldRate**2/25,
@@ -84,8 +84,134 @@ function creekReport(data,s,actions) {
 function petYield(level,hours=24) {
   return level*hours/(level>=6?12:level>=3?8:4);
 }
-function addFarm(data,s,days,variable,row,rows,integers) {
-  const f=s.farm||{}, {daily,saw}=farmOutput(s);
+// Starting rates are never overwritten by recommendations. Rate overrides
+// are absolute totals for one horizon. Steelworks and Quarry have joint yields.
+const climbDays=[60,90,120];
+const productionLines=[
+  ['oak','Oak','/ hr',1500000],['wood','Wood','/ hr',1000],['board','Board','/ hr',1500],
+  ['steel','Steel','/ hr',300000],['straw','Straw','/ 10 min',10000],['stone','Stone','/ 10 min',15000],
+  ['trees','Lemon','trees',1000],['appleTrees','Apple','trees',1000],['orangeTrees','Orange','trees',1000],
+  ['antlers','Antler','/ reset',0]
+];
+function upgradeBill(line,target) {
+  const extra=Math.max(0,target-line.start);
+  return line.slope*extra*(line.start+(extra+1)/2)/1e12;
+}
+function prepareFarm(s,days) {
+  const current=s.farm||{}, pins=s.targets?.[days]||{};
+  const auto=!!s.recommend;
+  const farm={...current};
+  const hickory=auto?(pins.hickory??current.hickory??24):(current.hickory||0);
+  farm.hickory=hickory;
+  const steel=current.steel??3*(current.wire||0);
+  const wire=current.wire??Math.floor(steel/3);
+  const lines=productionLines.map(([key,name,unit,slope])=>{
+    const start=key==='steel'?steel:key==='antlers'?
+      Math.min(current.antlers||0,current.antlerCap??Infinity):current[key]||0;
+    const pinned=auto && pins[key]!=null;
+    const target=pinned?pins[key]:start;
+    farm[key]=target;
+    const max=unit==='trees'?Math.max(start,current.treeCap??6000):
+      key==='antlers'&&current.antlerCap!=null?Math.max(start,current.antlerCap):Infinity;
+    const step=key==='steel'?3:key==='antlers'?10:unit==='trees'?Math.min(max-start,100):1;
+    return {key,name,unit,slope,start,pinned,target,step,max};
+  });
+  farm.wire=Math.max(0,wire+Math.floor((farm.steel-steel)/3));
+  const fixed=lines.reduce((n,l)=>n+upgradeBill(l,l.target),0);
+  const budget=current.budget??(auto?Infinity:0);
+  const error=lines.some(l=>l.target>l.max)?'A fixed target exceeds the farm limits.':
+    fixed>budget+1e-9?'Fixed targets cost more than the silver budget.':null;
+  return {farm,lines,budget,fixed,error,auto,wire};
+}
+
+// Interpolate the cumulative silver curve with increasing marginal prices.
+// A finite budget pays the conservative segment price. Free capacity above
+// present production is never assigned to starting stock.
+function addProduction(plan,days,ids,variable,row,rows,integers) {
+  const {lines,farm,budget,fixed,auto}=plan;
+  if(!budget&&!auto) return;
+  const limited=Number.isFinite(budget);
+  if(limited) row('silver',-Math.max(0,budget-fixed)*1000);
+  const initial=farmOutput({farm,craft:1}).daily;
+  for(const l of lines) {
+    if(l.pinned || l.max<=l.start || (!budget&&l.slope)) continue;
+    if(!auto && (l.unit==='trees'||l.key==='antlers')) continue;
+    const {name,key,step,start,max,slope}=l;
+    const isFruit=l.unit==='trees';
+    const inc={...farm,[key]:isFruit?max:start+step};
+    if(key==='steel') inc.wire++;
+    const next=farmOutput({farm:inc,craft:1}).daily;
+    const flows={};
+    // For unconstrained orchards use fruit/day as the continuous variable.
+    // Recover the smallest whole tree count after both daily bonuses round down.
+    const byFruit=isFruit&&!limited;
+    const count=byFruit?next[name]-initial[name]:Math.floor((max-start)/step);
+    if(!count) continue;
+    for(const n of Object.keys(initial)) {
+      if(next[n]<=initial[n]) continue;
+      const increase=isFruit?Math.floor((next[n]-initial[n])*step/(max-start)):next[n]-initial[n];
+      flows[ids[n]]=(byFruit?1:increase)*days;
+    }
+    const v=variable('Upgrade',name,(byFruit?1:step)*0.00001,Number.isFinite(count)?count:null,flows,true);
+    l.variable=v;
+    if(byFruit) {
+      l.initialFruit=initial[name];
+      continue;
+    }
+    if(limited && slope) integers.push(v);
+    if(!slope) continue;
+    const keyRow='levels'+key;
+    row(keyRow,0);
+    rows.get(keyRow).terms.push([-1,v]);
+    let from=0;
+    for(let i=0;from<count;i++) {
+      const to=Math.min(count,i===55?Infinity:from+Math.ceil(1.35**i));
+      const size=to-from;
+      const price=slope*step*(start+from*step+((Number.isFinite(size)?size:1)*step+1)/2)/1e9;
+      const seg=variable('Cost',name,price/1000,Number.isFinite(size)?size:null,
+        limited?{silver:-price}:{});
+      rows.get(keyRow).terms.push([1,seg]);
+      from=to;
+    }
+  }
+}
+
+function farmTargets(plan,amount) {
+  const {farm,lines,wire}=plan;
+  const targets={...farm}, upgrades={};
+  let silver=0;
+  for(const l of lines) {
+    if(l.initialFruit!=null) {
+      let lo=l.start,hi=l.max;
+      const need=l.initialFruit+amount(l.variable)-1e-7;
+      while(lo<hi) {
+        const mid=Math.floor((lo+hi)/2);
+        const output=farmOutput({farm:{...farm,[l.key]:mid},craft:1});
+        if(output.daily[l.name]>=need) hi=mid;
+        else lo=mid+1;
+      }
+      l.target=lo;
+    } else if(l.variable) l.target=l.start+Math.ceil(amount(l.variable)-1e-7)*l.step;
+    targets[l.key]=l.target;
+    l.silver=upgradeBill(l,l.target);
+    silver+=l.silver;
+    if(l.target>l.start) upgrades[l.name]=l.target-l.start;
+  }
+  targets.wire=Math.max(0,wire+Math.floor((targets.steel-lines.find(l=>l.key==='steel').start)/3));
+  const output=farmOutput({farm:targets,craft:1}).daily;
+  for(const l of lines) l.daily=output[l.name];
+  return {targets,lines,upgrades,silver};
+}
+function recommendClimb(highs,data,state,days,baseline) {
+  const base=baseline??solveClimb(highs,data,{...state,goldFirst:true,recommend:false,
+    farm:{...state.farm,budget:0}},days);
+  const plan=solveClimb(highs,data,{...state,goldFirst:true,recommend:true},days);
+  plan.baseline=base;
+  if(!base.infeasible&&!plan.infeasible) plan.saved=base.gold-plan.gold;
+  return plan;
+}
+function addFarm(data,s,days,variable,row,rows,integers,plan) {
+  const f=s.farm||{}, {daily}=farmOutput(s);
   const ids=Object.fromEntries(Object.entries(data.items).map(([k,[name]])=>[name,k]));
   if(!ids.Oak) return;
   for(const [name,n] of Object.entries(daily)) {
@@ -125,32 +251,7 @@ function addFarm(data,s,days,variable,row,rows,integers) {
       if(f[key]) variable('Wish',name,0,f[key],{wish:-1,[ids['Runestone 04']]:rate},true);
     }
   }
-  if(!f.budget) return;
-  // Each block costs the sum of an arithmetic progression in billions.
-  // Increasing marginal costs make earlier blocks dominate later blocks.
-  row('silver',-f.budget*1000);
-  const lines=[
-    ['Oak',f.oak,1500000,50,{Oak:saw}],
-    ['Wood',f.wood,1000,500,{Wood:saw}],
-    ['Board',f.board,1500,500,{Board:saw}],
-    ['Straw',f.straw,10000,100,{Straw:144}],
-    ['Steel',Math.max(f.steel||0,3*(f.wire||0)),300000,150,{Steel:24,'Steel Wire':8}]
-  ];
-  for (const [name,start,slope,step,outputs] of lines) {
-    let used=0,previous;
-    for(let i=0;i<100;i++) {
-      const size=step*(i<20?1:i<40?5:i<60?20:100);
-      const cost=slope*size*((start||0)+used+(size+1)/2)/1e9;
-      if(cost>1000*f.budget) break;
-      const flows={silver:-cost};
-      for(const [n,rate] of Object.entries(outputs)) flows[ids[n]]=rate*days*size;
-      const id=variable('Upgrade',name,cost*.00001,1,flows,true);
-      if(previous) rows.set('block'+id,{min:0,terms:[[1,previous],[-1,id]]});
-      previous=id;
-      integers.push(id);
-      used+=size;
-    }
-  }
+  addProduction(plan,days,ids,variable,row,rows,integers);
 }
 function oakLedger(data,s,plan,name='Oak') {
   const id=Object.keys(data.items).find(k=>data.items[k][0]===name);
@@ -192,7 +293,9 @@ function solveClimb(highs, data, s, days) {
   row('AP',-s.ownedAP);
   row('LN',-s.ownedLN);
   row('PJ',-s.ownedPJ);
-  addFarm(data,s,days,variable,row,rows,integers);
+  const plant=prepareFarm(s,days);
+  if(plant.error) return {days,infeasible:true,error:plant.error};
+  addFarm(data,{...s,farm:plant.farm},days,variable,row,rows,integers,plant);
   for(const [k,[name]] of Object.entries(data.items)) {
     const unit={'Arnold Palmer':'AP','Large Net':'LN'}[name];
     if(unit) variable('Use',name,0,null,{[k]:-1,[unit]:1});
@@ -252,7 +355,9 @@ function solveClimb(highs, data, s, days) {
   function expr(terms) {
     return terms.map(([v,id])=>(v<0?'- ':'+ ')+Math.abs(v)+' '+id).join(' ');
   }
-  const lines=['Minimize','obj: '+expr(vars.filter(v=>v.cost).map(v=>[v.cost,v.id])),'Subject To'];
+  const purchase=expr(vars.filter(v=>v.kind==='Purchase').map(v=>[v.cost,v.id]));
+  const secondary=expr(vars.filter(v=>v.cost&&v.kind!=='Purchase').map(v=>[v.cost,v.id]));
+  const lines=['Minimize','obj: '+(s.goldFirst?purchase:purchase+' '+secondary),'Subject To'];
   for (const {terms,min} of rows.values()) {
     if (terms.some(([v])=>v<0)||min>0) lines.push('r'+lines.length+': '+expr(terms)+' >= '+min);
   }
@@ -260,33 +365,37 @@ function solveClimb(highs, data, s, days) {
   for (const v of vars) if (v.cap!=null) lines.push('0 <= '+v.id+' <= '+v.cap);
   if (integers.length) lines.push('Generals',integers.join(' '));
   lines.push('End');
-  const result=highs.solve(lines.join('\n'),{output_flag:false,mip_rel_gap:0.0001,time_limit:12});
+  const run=gap=>highs.solve(lines.join('\n'),{output_flag:false,mip_rel_gap:gap,time_limit:12});
+  let result=run(s.goldFirst?0.0000001:0.0001);
   if (result.Status==='Infeasible') return {days,infeasible:true};
   if (result.Status!=='Optimal') throw Error(result.Status+' — try a lower PJ limit.');
   const amount=id=>result.Columns[id]?.Primal||0;
+  if(s.goldFirst && s.recommend) {
+    // Break ties on silver, manual work and trade effort only after minimizing
+    // purchases. A hundredth of a gold allows for solver precision.
+    const best=vars.filter(v=>v.kind==='Purchase').reduce((n,v)=>n+v.cost*amount(v.id),0);
+    lines[1]='obj: '+secondary;
+    lines.splice(3,0,'cash: '+purchase+' <= '+Math.min(Math.ceil(best),best+.01));
+    const refined=run(.0001);
+    if(refined.Status==='Optimal') result=refined;
+  }
   for (const g of goals) {
     g.pj=Math.round(g.steps.reduce((n,id)=>n+amount(id),0));
     g.before=juiceThreshold(g.target,g.pj);
     g.work=Math.max(0,g.before-g.current);
     delete g.steps;
   }
-  const actions=vars.map(v=>({...v,q:amount(v.id)})).filter(v=>v.q>1e-6 && v.kind!=='Juice');
+  const actions=vars.map(v=>({...v,q:amount(v.id)})).filter(v=>v.q>1e-6 && !['Juice','Cost'].includes(v.kind));
   const sum=(kind,fn)=>actions.filter(a=>a.kind===kind).reduce((n,a)=>n+fn(a),0);
   const gold=sum('Purchase',a=>a.cost*a.q);
   const handling=sum('Trade',a=>a.q/s.mailbox);
   const other=['Grow','Other'].reduce((n,k)=>n+sum(k,a=>a.q*(s.values[a.name]||0)/1000),0);
-  const upgrades={};
-  for(const a of actions.filter(a=>a.kind==='Upgrade')) {
-    const key=Object.keys(a.flows).find(k=>data.items[k]?.[0]===a.name);
-    const hours=['Wood','Board','Oak'].includes(a.name)?farmOutput(s).saw:a.name==='Straw'?144:24;
-    upgrades[a.name]=(upgrades[a.name]||0)+Math.round(a.q*a.flows[key]/days/hours);
-  }
-  const silver=sum('Upgrade',a=>-a.flows.silver*a.q)/1000;
+  const production=farmTargets(plant,amount);
   const bucks=sum('Borgen',a=>a.q*s.farm.bagPrice);
   const score=gold+handling*s.tu+other+bucks*(s.farm?.buckGold||0);
   const creek=creekReport(data,s,actions);
-  return {days,goals,actions,gold,handling,other,score,upgrades,silver,bucks,creek,
+  return {days,goals,actions,gold,handling,other,score,...production,bucks,creek,
     cider:sum('Cider',a=>a.q),taps:sum('Tap',a=>a.q),ap:sum('AP',a=>a.q),ln:sum('LN',a=>a.q),
     trade:sum('Trade',a=>-a.flows.AP*a.q),pj:goals.reduce((n,g)=>n+g.pj,0)};
 }
-if (typeof module!=='undefined') module.exports={juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields};
+if (typeof module!=='undefined') module.exports={climbDays,recommendClimb,prepareFarm,juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields};

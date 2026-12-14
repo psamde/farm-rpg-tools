@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T350 climb v0.1.111</title>
+<title>T350 climb v0.1.112</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d191b;color:#f1f5ea;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
 main,header{width:min(1160px,94%);margin:auto}header,section,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -23,6 +23,20 @@ details details{background:#102022}#compareResult{margin-top:12px}
 .grid input{display:block;width:100%;margin-top:5px;color:white}label{font-size:13px}
 #scenarios{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#scenarios button{text-align:left;padding:16px;background:#172b2c;color:inherit}
 #scenarios .active{border:2px solid #bde58c;background:#22392f}#scenarios strong{display:block;font-size:24px}
+#recommendations:empty{display:none}
+#recommendations .line{justify-content:space-between}
+#recommendations .grid>div{background:#102022;padding:12px;border-radius:10px}
+#recommendations strong{display:block;font-size:19px}
+#recommendations td{padding:7px 12px}
+#recommendations td:first-child{position:sticky;left:0;background:#192d2e}
+#recommendations th:first-child{left:0;z-index:1}
+#recommendations input{width:100px}
+#recommendations .wrap{max-height:none}
+#recommendations .pinned{border-color:#bde58c;color:#bde58c}
+.budget{margin:14px 0}.budget input{width:135px;margin:0 6px}
+.budget small{flex:1;min-width:215px}
+#status{min-height:22px}
+button:disabled{opacity:.55;cursor:progress}
 nav{margin:22px 0 14px;gap:6px}.wrap{overflow:auto;max-height:70vh;border-radius:10px;border:1px solid #304648}
 table{width:100%;border-collapse:collapse;text-align:right;background:#132325;white-space:nowrap}td,th{padding:10px 14px;border-bottom:1px solid #2b3c3e}
 th{position:sticky;top:0;background:#203335;font-size:13px}td:first-child,th:first-child{text-align:left}tr:hover{background:#1b3032}
@@ -30,14 +44,19 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 #summary strong{font-size:23px;display:block}#summary{margin-bottom:20px}footer{margin:24px 0 60px}
 @media(max-width:680px){#scenarios{grid-template-columns:1fr}#scenarios strong{display:inline;font-size:18px;margin-left:10px}#scenarios button{padding:9px}td,th{padding:8px}nav button{font-size:14px;padding:7px}.panel{padding:12px}}
 </style></head>
-<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.111</span></strong>
+<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.112</span></strong>
 <a id="back" href="index.html">Exploration planner</a><button id="save">Export account</button>
 <label class="button">Import account<input type="file" id="load" accept=".json" hidden></label></header>
 <main>
 <section class="hero"><div><div class="tag">Tower • 301 – 350</div><h1>Your climb to 350</h1><small id="source"></small></div>
-<button id="solve">Calculate 30 / 60 / 90 days</button></section>
+<button id="solve">Calculate 60 / 90 / 120 days</button></section>
 <div class="grid" id="summary"></div>
 <div class="panel" id="next"></div>
+<div class="line budget"><label>Upgrade budget (T silver) <input aria-label="Upgrade budget in trillions" id="budget" data-id="budget" data-group="farm" type="number" step="any" min="0" placeholder="No limit"></label>
+<small>Calculate finds the lowest estimated gold cost for each timeline. Leave the budget blank to see full production targets. Enter 0 to skip silver upgrades.</small></div>
+<div role="status" id="status"></div>
+<div id="scenarios"></div>
+<div id="recommendations" class="panel"></div>
 <details id="energy"><summary>Whispering Creek, stamina &amp; Apple Cider</summary>
 <div class="line" id="energyFlags"></div>
 <small>Exploring Effectiveness (EE) is the displayed value after Sprint Shoes. The default applies across standard zones unless overridden below. Wanderer reduces both stamina costs. Neigh saves another 20% on Cider only.</small>
@@ -47,8 +66,9 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 <div id="energyPreview"></div>
 <button id="energySolve" class="active">Apply and recalculate</button>
 </details>
-<details id="production"><summary>Farm production, perks &amp; alternative sources</summary>
+<details id="production"><summary>Optional · current farm, production limits, perks &amp; other sources</summary>
 <div id="farmFields"></div>
+<div id="farmPreview" class="farmline"></div>
 <details><summary>Pet levels, treats &amp; bonus points</summary>
 <p>Enter owned levels and total treats reserved for each pet over the climb. The solver assigns available points above level 6 to useful items. See Farm for the split. Assumes active pets, regular collection and one extra hour per treat.</p>
 <div id="petLevels"></div>
@@ -58,16 +78,13 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 </details>
 <button id="farmSolve" class="active">Apply and recalculate</button>
 </details>
-<div id="farmPreview" class="farmline"></div>
 <details><summary>Account, costs &amp; production assumptions</summary>
 <div class="grid" id="settings"></div>
 <p>AP and LN yields are total items per use. Craft yield includes bonus output. The mastery multiplier applies to new production, drops and collections. Stock and trades give no mastery. TU values the time to receive one mailbox of ingredients.</p>
 <div id="locations"></div><div id="earlier"></div>
 </details>
-<div role="status" id="status"></div>
-<div id="scenarios"></div>
 <details id="comparison"><summary>Canoe &amp; Oak · compare stamina, juice and farm upgrades</summary>
-<p>Recalculate the entire climb for the selected horizon. Each row uses your current inputs with the changes shown. Score includes purchases, trade effort, manual values and Borgen Buck valuations. Silver is a separate spending limit.</p>
+<p>Each row recalculates farm targets for the selected timeline while keeping your overrides, except where the row specifies a change. Gold is the optimization goal. Score also counts trade effort, manual work and Borgen Buck values.</p>
 <section><button id="compareEnergy">Compare stamina</button><button id="compare">Compare farm upgrades</button></section><div id="compareResult"></div>
 </details>
 <nav id="tabs"></nav>
@@ -77,7 +94,7 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 <small>Uses the supplied 301–350 list and the September 2026 Buddy Farm catalog. Expected drops assume Iron Depot, Runecube, unfrozen nets and normal locations. Edit access above. Trades assume unlimited availability at entered prices. Daily figures are averages over the whole climb. Upgrade costs use groups of levels and estimated price increases. Check your next upgrade price in game. Inventory limits, Tower silver and AK, milestone timing, meal upkeep and playtime are outside this model. Check actual mastery before applying juice. Changes save in this browser when storage is available. Export a backup before moving files.</small></footer>
 </main>
 <!--private-->
-<script src="vendor/highs/highs.js?v=0.1.111"></script>
-<script src="climb-model.js?v=0.1.111"></script>
-<script src="climb.js?v=0.1.111"></script>
+<script src="vendor/highs/highs.js?v=0.1.112"></script>
+<script src="climb-model.js?v=0.1.112"></script>
+<script src="climb.js?v=0.1.112"></script>
 </body></html>

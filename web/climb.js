@@ -5,12 +5,12 @@ const safe=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAl
 const farmSections=[
   ['Tower rewards','Includes AP, Large Nets and the 3,180 Re’taw from T318 in the aggregate plan. Reserve these for after unlocking their floors. Set 350 to exclude all future rewards.',
     {claimed:'Collected through floor'}],
-  ['Sawmill, Steelworks & Hay Field',
-   'Enter base rates before meals. Blank Steel estimates 3 × Steel Wire. Other blank rates count as zero. Hickory adds 20% of hourly Sawmill production every 10 minutes. A positive budget lets the solver choose upgrades before day one. Costs are estimates. Zero keeps your current buildings.',
-   {oak:'Oak / hr',wood:'Wood / hr',board:'Board / hr',hickory:'Hickory hours / day',steel:'Steel / hr',wire:'Steel Wire / hr',straw:'Straw / 10 min',stone:'Stone / 10 min',budget:'Upgrade budget (T silver)'}],
+  ['Existing buildings',
+   'These optional starting rates determine upgrade cost and savings. Blank Steel estimates 3 × Wire. Other missing starting rates count as zero. Hickory gives 20% extra every 10 minutes. Blank assumes no meal in your baseline and up to 24 h/day in recommendations.',
+   {oak:'Oak / hr',wood:'Wood / hr',board:'Board / hr',hickory:'Hickory hours / day',steel:'Steel / hr',wire:'Steel Wire / hr',straw:'Straw / 10 min',stone:'Stone / 10 min'}],
   ['Orchard & Raptor Pen',
    'Use reset antlers before the noon bonus. Forester adds 5, 10, 5 and 10 percentage points. Tree Shaker and the T160 artifact each add 10% at noon. Default bonus values assume all perks. Enter only extra finished drinks and nets here.',
-   {trees:'Lemon trees',appleTrees:'Apple trees',orangeTrees:'Orange trees',forester:'Forester %',shaker:'Tree Shaker %',antlers:'Reset antlers',raptor:'Noon antlers %',apDay:'Extra AP / day',lnDay:'Extra LN / day'}],
+   {trees:'Lemon trees',appleTrees:'Apple trees',orangeTrees:'Orange trees',treeCap:'Max trees per fruit',forester:'Forester %',shaker:'Tree Shaker %',antlers:'Reset antlers',antlerCap:'Max usable per reset',raptor:'Noon antlers %',apDay:'Extra AP / day',lnDay:'Extra LN / day'}],
   ["Re’taw Pail · Borgen Mercantile",
    "Use spendable Bucks and the current price of one Bag of Re’taw. Leave the price blank to disable buying. The catalog range is 10–3,000 per bag. The default uses the minimum. Enter an observed average if known. Each Frozen Chest 01 contributes 10.",
    {bucks:'Bucks available',bagPrice:'Bucks / bag',bagYield:'Re’taw / bag',buckGold:'Gold value / Buck',frozen:'Frozen Chests to open'}],
@@ -18,8 +18,8 @@ const farmSections=[
    'Use totals reserved separately from Supplies. The well shares daily wishes across Runestone 03 (⅓), 05 (¼) and Spoons for Canoes (⅓). Grab Bag 04 gives 1–2 per bag. Add dragon levels below. The T343 Runestone reward comes too late for T331.',
    {grab:'Grab Bag 04 count',grabYield:'RS04 / bag',presents:'Bag of Presents 01',wishes:'Wishes / day',rs3:'RS03 available',rs5:'RS05 available',spoons:'Spoons reserved'}]
 ];
-const farmDefaults={claimed:300,forester:30,shaker:10,raptor:10,bagYield:10,grabYield:1};
-const maxima={claimed:350,forester:30,shaker:10,raptor:10,hickory:24,bagYield:3000,grabYield:2,cap:126,wanderer:33};
+const farmDefaults={claimed:300,forester:30,shaker:10,raptor:10,bagYield:10,grabYield:1,treeCap:6000};
+const maxima={claimed:350,forester:30,shaker:10,raptor:10,hickory:24,bagYield:3000,grabYield:2,cap:126,wanderer:33,treeCap:6000};
 const energyFlags={enabled:'Allow stamina routes',cinnamon:'Cinnamon Sticks',neigh:'Neigh'};
 const energyFields={ee:'Base EE for all zones',wanderer:'Wanderer %',stamina:'Stamina on hand',perDay:'Other stamina / day',
   taps:'Max manual taps / day',ciders:'Max Ciders / day',ojPrice:'Gold / 1k OJ',ciderPrice:'Gold / 1k Ciders'};
@@ -54,6 +54,13 @@ function previewEnergy() {
 }
 function setupFarm(raw,next) {
   next.farm={...farmDefaults,...raw.farm};
+  next.targets={};
+  for(const days of climbDays) {
+    const pins=next.targets[days]={...raw.targets?.[days]};
+    for(const [id,n] of Object.entries(pins)) {
+      if(!Number.isFinite(n)||n<0||n>(maxima[id]??1e12)||(!Number.isInteger(n)&&id!=='hickory')) throw Error('Invalid production target '+id);
+    }
+  }
   // Legacy snapshots stored the two known hourly buildings as daily amounts.
   if(!raw.farm) for(const [name,k] of [['Oak','oak'],['Steel Wire','wire']]) {
     next.farm[k]=(next.daily[name]||0)/24;
@@ -62,6 +69,7 @@ function setupFarm(raw,next) {
   for(const [id,n] of Object.entries(next.farm)) {
     if(!Number.isFinite(n)||n<0||n>(maxima[id]??1e12)) throw Error('Invalid '+id);
   }
+  el('budget').value=next.farm.budget??'';
   el('farmFields').innerHTML=farmSections.map(([title,note,fields])=>'<h2>'+title+'</h2><small>'+note+'</small><div class="grid">'+
     Object.entries(fields).map(([id,label])=>'<label>'+label+field(id,next.farm[id],'farm')+'</label>').join('')+'</div>').join('');
   const priority=['Seal L6','Blue Dragon L1','Green Dragon L1','Fox L3','Hummingbird L6'];
@@ -79,10 +87,132 @@ function previewFarm() {
     '<span>'+name+' <b>'+fmt(daily[name])+'</b>/day</span>').join('')+
     '<small>Daily ingredient ceilings before other uses · '+Math.floor(ap)+' AP from lemons · '+Math.floor(ln)+' LN from antlers, requiring '+fmt(netWood)+' Wood and '+fmt(netStraw)+' Straw. Own Wood and Straw cover '+Math.floor(netLimited)+' LN. Other ingredients and shared drops enter the full solve.</small>';
   el('compareResult').innerHTML='';
+  el('recommendations').innerHTML='';
   el('comparison').hidden=true;
 }
+function savings(plan) {
+  if(plan.saved==null) return plan.infeasible?'Check limits':'Baseline infeasible';
+  const n=Math.round(plan.saved);
+  return fmt(Math.abs(n))+' gold '+(n<0?'extra':'saved');
+}
+function silverText(t) {
+  if(!t) return '—';
+  return t>=1?precise(t)+'T':t>=.001?precise(t*1000)+'B':precise(t*1e6)+'M';
+}
+function showTargets(p) {
+  const panel=el('recommendations'), pins=state.targets[p.days];
+  const lines=p.lines||prepareFarm({...state,recommend:true},p.days).lines;
+  const control=(key,label)=>'<input aria-label="'+safe(label+' override for '+p.days+' days')+'" type="number" min="0" max="'+(maxima[key]??1e12)+'" step="'+(key==='hickory'?'any':1)+'" data-pin="'+key+'" value="'+(pins[key]??'')+'" placeholder="Auto" class="'+(pins[key]!=null?'pinned':'')+'">';
+  const row=(key,name,unit,start,target,daily,cost,detail='')=>'<tr><td>'+name+' <small>'+unit+'</small></td><td><b>'+
+    (p.infeasible?'—':precise(target))+'</b>'+(!p.infeasible&&detail?'<small>'+detail+'</small>':'')+'</td><td>'+control(key,name)+
+    '</td><td>'+precise(start)+'</td><td>'+(daily!=null?fmt(daily):'—')+'</td><td>'+silverText(cost)+'</td></tr>';
+  const entries=lines.map(l=>row(l.key,l.name,l.unit,l.start,l.target,l.daily,l.silver,
+    l.key==='steel'?'Wire '+fmt(p.targets?.wire||0)+'/hr':l.key==='stone'?'Plus equal Sandstone':'')).join('');
+  const head='<div class="line"><h2>'+p.days+'-day production targets</h2><b>'+savings(p)+'</b></div>';
+  let summary='<p class="warn">'+(p.error||'No plan fits these limits. Adjust your manual limits or overrides.')+'</p>';
+  if(!p.infeasible) {
+    const ln=p.actions.find(a=>a.kind==='Craft'&&a.name==='Large Net');
+    const stats=[['Recorded farm',p.baseline.infeasible?'No plan':fmt(p.baseline.gold)+' gold'],
+      ['Estimated silver',p.silver?silverText(p.silver):'0'],['Craft AP / day',fmt(p.creek.apMade/p.days)],
+      ['Craft LN / day',fmt((ln?.q||0)*state.craft/p.days)]];
+    summary='<div class="grid">'+stats.map(([label,n])=>'<div><small>'+label+'</small><strong>'+n+'</strong></div>').join('')+'</div>'+
+      '<small>Savings compare purchase gold against the recorded farm. Missing rates start at zero except linked Steelworks output. Targets assume day-one upgrades, orchard access and '+precise(p.targets.hickory)+' h/day of Hickory without a meal cost.</small>';
+    if(p.targets.antlers>(state.farm.antlers||0)) summary+='<p class="warn">This plan needs '+fmt(p.targets.antlers)+' usable antlers at reset, about '+fmt(p.targets.antlers/10)+' combined raptor levels. Check inventory space. The silver estimate excludes raptor capacity.</p>';
+  }
+  const recorded=lines.find(l=>l.key==='antlers').start;
+  panel.innerHTML=head+summary+
+    '<details open><summary>Production rates and overrides</summary><p>Set a total for this timeline or leave it on Auto. Steel sets Wire at one extra Wire per three Steel. The other rates adjust independently.</p>'+
+    '<div class="wrap"><table><thead><tr><th>Production</th><th>Target</th><th>Override</th><th>Starting</th><th>Output / day</th><th>Silver</th></tr></thead><tbody>'+
+    entries+row('hickory','Hickory','hours / day',state.farm.hickory||0,p.targets?.hickory,null,0)+
+    '</tbody></table></div><section style="margin-top:14px"><button class="active" data-apply="apply">Apply to '+p.days+' days</button>'+
+    '<button data-apply="antlers">Keep recorded antlers ('+fmt(recorded)+')</button>'+
+    '<button data-apply="clear">Reset this timeline</button></section><small id="pinStatus" role="status"></small></details>';
+}
+function readTargets() {
+  const pins={};
+  for(const input of el('recommendations').querySelectorAll('[data-pin]')) {
+    if(!input.reportValidity()) return null;
+    if(input.value!=='') pins[input.dataset.pin]=+input.value;
+  }
+  return pins;
+}
+function saveAccount() {
+  try {localStorage.setItem(key,JSON.stringify(state));}
+  catch {el('status').textContent='Storage unavailable. Export your account to keep your changes.';}
+}
+el('recommendations').addEventListener('input',()=>{
+  el('pinStatus').textContent='Apply or calculate before switching timelines to keep these overrides.';
+});
+el('recommendations').addEventListener('click',async event=>{
+  const mode=event.target.dataset.apply;
+  if(!mode||!plans.length) return;
+  const index=chosen, prior=plans[index],days=prior.days;
+  const pins=mode==='clear'?{}:readTargets();
+  if(!pins) return;
+  if(mode==='antlers') pins.antlers=Math.min(state.farm.antlers||0,state.farm.antlerCap??Infinity);
+  const next={...state,targets:{...state.targets,[days]:pins}};
+  const snapshot=state;
+  el('pinStatus').textContent='Optimizing '+days+' days…';
+  el('recommendations').querySelectorAll('button').forEach(button=>button.disabled=true);
+  try {
+    const result=await requestPlan(next,days,prior.baseline);
+    if(snapshot!==state||!plans.length) return;
+    state=next;
+    plans[index]=result;
+    cards();
+    saveAccount();
+  } catch(e) {el('status').textContent='Could not apply overrides. '+e.message;}
+  finally {el('recommendations').querySelectorAll('button').forEach(button=>button.disabled=false);}
+});
 function upgradeText(p) {
-  return Object.entries(p.upgrades).map(([name,n])=>name+' +'+fmt(n)+(name==='Straw'?'/10m':'/h')+(name==='Steel'?' & Wire +'+fmt(n/3)+'/h':'')).join(', ')||'None';
+  return p.lines.filter(l=>l.target>l.start).map(l=>l.name+' +'+fmt(l.target-l.start)+' '+l.unit).join(', ')||'None';
+}
+// The same model runs from local inline scripts or hosted assets. A worker
+// keeps horizon changes and the progress indicator responsive while solving.
+function workerMain() {
+  let solver, dataset;
+  self.onmessage=async({data:msg})=>{
+    if(msg.init) {
+      dataset=msg.data;
+      solver=Module({locateFile:()=>msg.wasm});
+      return;
+    }
+    try {
+      const plan=recommendClimb(await solver,dataset,msg.state,msg.days,msg.baseline);
+      self.postMessage({id:msg.id,plan});
+    } catch(e) {self.postMessage({id:msg.id,error:e.message});}
+  };
+}
+let worker,jobId=0;
+const pending=new Map();
+function startWorker() {
+  const scripts=['vendor/highs/highs.js','climb-model.js'].map(name=>{
+    if(window.personal) return document.querySelector('script[data-source="'+name+'"]').textContent;
+    return 'importScripts('+JSON.stringify(document.querySelector('script[src^="'+name+'?"]').src)+');';
+  });
+  const url=URL.createObjectURL(new Blob([scripts.join('\n')+'\n('+workerMain.toString()+')();'],{type:'text/javascript'}));
+  try {worker=new Worker(url);} finally {URL.revokeObjectURL(url);}
+  worker.onmessage=({data:{id,plan,error}})=>{
+    const request=pending.get(id);
+    pending.delete(id);
+    if(error) request.reject(Error(error));
+    else request.resolve(plan);
+  };
+  worker.onerror=e=>{
+    for(const request of pending.values()) request.reject(Error(e.message||'Solver worker failed to load.'));
+    pending.clear();
+    worker.terminate();
+    worker=null;
+  };
+  worker.postMessage({init:true,data,wasm:window.personal?'data:application/wasm;base64,'+personal[2]:new URL('vendor/highs/highs.wasm',location.href).href});
+}
+function requestPlan(state,days,baseline) {
+  if(!worker) startWorker();
+  return new Promise((resolve,reject)=>{
+    const id=++jobId;
+    pending.set(id,{resolve,reject});
+    worker.postMessage({id,state,days,baseline});
+  });
 }
 async function compareFarm(energyMode=false) {
   const base=plans[chosen], snapshot=state, slot=chosen;
@@ -104,12 +234,14 @@ async function compareFarm(energyMode=false) {
     for(const [label,{noJuice=[],energy,...farm}] of options) {
       const config={...state,farm:{...state.farm,...farm},noJuice,
         energy:{...state.energy,...energy},effectiveness:energy?.ee?{}:state.effectiveness};
-      const key=JSON.stringify([config.farm.hickory||0,config.farm.budget||0,noJuice,config.energy,config.effectiveness]);
+      if(farm.hickory!=null) config.targets={...state.targets,[base.days]:{...state.targets[base.days],hickory:farm.hickory}};
+      const key=JSON.stringify([config.targets[base.days].hickory??config.farm.hickory??24,config.farm.budget,noJuice,config.energy,config.effectiveness]);
       if(cache.has(key)) continue;
       target.textContent='Calculating '+label+'…';
       await new Promise(resolve=>setTimeout(resolve,25));
       if(snapshot!==state||slot!==chosen) return;
-      const p=rows.length?solveClimb(highs,data,config,base.days):base;
+      const p=rows.length?await requestPlan(config,base.days,base.baseline):base;
+      if(snapshot!==state||slot!==chosen) return;
       cache.set(key,p);
       const pj=name=>p.goals.find(g=>g.name===name).pj;
       rows.push(p.infeasible?[label,'Over limits']:[label,fmt(p.gold),fmt(p.score),pj('Canoe'),pj('Oak Table'),
@@ -123,7 +255,7 @@ async function compareFarm(energyMode=false) {
       ...(energyMode?['All Cider','Stamina spent']:['Silver T','Base production upgrades'])];
     target.innerHTML='<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
       rows.map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
-      (canoe?'<p>Before pet credit, 0 PJ for Canoe takes '+fmt(crafts)+' crafts, '+fmt(total)+' Oak and '+fmt(crafts*10)+' Blue Gel. Sawmill alone would need '+fmt(total/base.days/farmOutput(state).saw)+' base Oak/hr for Canoe alone. Other recipes also use Oak.</p>':'')+
+      (canoe?'<p>Before pet credit, 0 PJ for Canoe takes '+fmt(crafts)+' crafts, '+fmt(total)+' Oak and '+fmt(crafts*10)+' Blue Gel. Sawmill alone would need '+fmt(total/base.days/farmOutput({...state,farm:base.targets}).saw)+' base Oak/hr for Canoe alone. Other recipes also use Oak.</p>':'')+
       (energyMode?'<small>EE examples apply the same effectiveness everywhere with Cinnamon Sticks and Neigh. Your tap and Cider limits still apply. The model can spend Creek fruit in other zones. Equal-cost routes can split AP and Cider differently.</small>':
       '<small>24 h assumes continuous Hickory without a meal cost. Scroll right for proposed upgrades. Compare the selected plan’s ingredient flows under Oak & Gel.</small>');
   } catch(e) {target.textContent=e.message;}
@@ -140,10 +272,10 @@ const defaults={
   mailbox:['Mailbox size',1250],tu:['Gold / TU',0.1]
 };
 const key=window.personal?'t350-private-'+personal[1].date:'t350-account';
-let data,state,highs,plans=[],chosen=1,tab='Masteries',tableRows;
+let data,state,plans=[],chosen=1,tab='Masteries',tableRows;
 function field(id,value,group='settings') {
   const min=id==='mailbox'||id==='ee'||group==='effectiveness'?1:['craft','mastery','drops','catches','pj','ap','ln'].includes(id)?0.001:0;
-  const step=['cap','ownedPJ','ownedAP','ownedLN','mailbox','claimed','ee'].includes(id)||['progress','earlier','levels','treats','itemCaps','effectiveness'].includes(group)?1:'any';
+  const step=['cap','ownedPJ','ownedAP','ownedLN','mailbox','claimed','ee','treeCap','trees','appleTrees','orangeTrees'].includes(id)||['progress','earlier','levels','treats','itemCaps','effectiveness'].includes(group)?1:'any';
   const required=group==='settings'||(group==='energy'&&id!=='ciders');
   return '<input type="number" aria-label="'+safe(id+' '+group)+'" data-group="'+group+'" data-id="'+safe(id)+'" min="'+min+'" max="'+(maxima[id]??1e12)+'" step="'+step+'" value="'+safe(value??'')+'" placeholder="—" '+(required?'required':'')+'>';
 }
@@ -177,7 +309,7 @@ function invalidate() {
   plans=[];
   el('scenarios').innerHTML='';
   el('status').textContent='Recalculate after editing. Blank mastery counts are treated as zero.';
-  try {localStorage.setItem(key,JSON.stringify(state));} catch {el('status').textContent='Browser storage unavailable. Export your edits to keep them.';}
+  saveAccount();
   previewFarm();
   previewEnergy();
   summary();
@@ -310,29 +442,33 @@ function render() {
   table(['Item','Source','Quantity','Payment'],list(['Purchase','Trade']).map(a=>[a.name,a.kind,fmt(a.q),a.kind==='Purchase'?fmt(a.q*a.cost)+' gold':fmt(-a.flows.AP*a.q)+' AP']));
 }
 function cards() {
+  showTargets(plans[chosen]);
   el('comparison').hidden=false;
   el('compareResult').innerHTML='';
   el('scenarios').innerHTML=plans.map((p,i)=>'<button data-idx="'+i+'" class="'+(chosen===i?'active':'')+'">'+p.days+' days'+
-    (p.infeasible?'<strong>Over limits</strong><small>Check daily supply limits</small>':'<strong>'+fmt(p.gold)+' gold</strong><small>'+fmt(p.creek.apBought)+' AP bought · '+fmt(p.ap+p.trade)+' used incl. trades</small><small>'+fmt(p.cider)+' Cider · '+fmt(p.ln)+' LN · '+p.pj+' PJ</small>')+'</button>').join('');
+    (p.infeasible?'<strong>Over limits</strong><small>Review overrides and supply limits</small>':'<strong>'+fmt(p.gold)+' gold</strong><b>'+savings(p)+'</b><small>'+fmt(p.creek.apBought)+' AP bought · '+fmt(p.ap+p.trade)+' used incl. trades</small><small>'+fmt(p.cider)+' Cider · '+fmt(p.ln)+' LN · '+p.pj+' PJ</small>')+'</button>').join('');
   render();
 }
 async function calculate() {
   const invalid=document.querySelector('input:invalid');
   if(invalid) {for(let node=invalid.parentElement;node;node=node.parentElement) if(node.tagName==='DETAILS') node.open=true;invalid.reportValidity();return;}
+  if(plans.length) {
+    const days=plans[chosen].days;
+    state={...state,targets:{...state.targets,[days]:readTargets()}};
+    saveAccount();
+  }
   el('solve').disabled=true;
   el('farmSolve').disabled=el('energySolve').disabled=true;
   try {
-    highs ||= await Module(window.personal?{locateFile:()=> 'data:application/wasm;base64,'+personal[2]}:{locateFile:n=>'vendor/highs/'+n});
     const snapshot=state, results=[];
-    for(const days of [30,60,90]) {
-      el('status').textContent='Calculating '+days+' days…';
-      await new Promise(resolve=>setTimeout(resolve,30));
+    for(const days of climbDays) {
+      el('status').textContent='Optimizing farm production for '+days+' days · '+(results.length+1)+' of '+climbDays.length+'…';
+      results.push(await requestPlan(snapshot,days));
       if(snapshot!==state) return;
-      results.push(solveClimb(highs,data,state,days));
     }
     plans=results;
     if(plans[chosen].infeasible) chosen=Math.max(0,plans.findIndex(p=>!p.infeasible));
-    el('status').textContent='Estimated purchases only. Unpriced work is unlimited until you set limits in Supplies. Select a horizon for details.';
+    el('status').textContent='Choose a timeline for its farm targets. Unpriced work is unlimited unless capped in Supplies.';
     cards();
   } catch(e) {el('status').textContent='Calculation failed. '+e.message;}
   finally {el('solve').disabled=el('farmSolve').disabled=el('energySolve').disabled=false;}

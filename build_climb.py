@@ -88,7 +88,7 @@ def personal(path):
     html = (WEB/'climb.html').read_text('utf8')
     import re
     def inline(m):
-        return '<script>' + (WEB/m[1]).read_text('utf8') + '</script>'
+        return f'<script data-source="{m[1]}">' + (WEB/m[1]).read_text('utf8') + '</script>'
     html = re.sub(r'<script src="([^"?]+)\?v=[^"]+"></script>',inline,html)
     html = html.replace('<!--private-->', '<script>window.personal='+payload+'</script>')
     directory = ROOT/'cache'
