@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T350 climb v0.1.109</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d191b;color:#f1f5ea;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
+main,header{width:min(1160px,94%);margin:auto}header,section,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:20px 0;border-bottom:1px solid #324444}header strong{margin-right:auto}a,summary,b{color:#bde58c}a{text-decoration:none}
+button,input,select,.button{font:inherit;color:inherit;background:#203335;border:1px solid #425454;border-radius:8px;padding:8px 12px}
+button,.button,summary,select{cursor:pointer}button:hover,.button:hover{border-color:#bde58c}
+.active,#solve{background:#bde58c;color:#14241d;border-color:transparent;font-weight:650}h1{font-size:clamp(32px,5vw,47px);letter-spacing:-.04em;margin:0}h2{font-size:20px;margin:0}
+p,small,th,label,#status{color:#b1c6c3}p{margin:6px 0 16px}small{display:block;font-size:13px}
+.hero{margin:28px 0 16px;justify-content:space-between}.tag{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#bde58c;font-weight:bold}
+.panel,details{padding:18px;border:1px solid #304648;background:#152628;border-radius:14px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(141px,1fr));gap:12px;margin:14px 0}
+.grid input{display:block;width:100%;margin-top:5px;color:white}label{font-size:13px}
+#scenarios{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#scenarios button{text-align:left;padding:16px;background:#172b2c;color:inherit}
+#scenarios .active{border:2px solid #bde58c;background:#22392f}#scenarios strong{display:block;font-size:24px}
+nav{margin:22px 0 14px;gap:6px}.wrap{overflow:auto;max-height:70vh;border-radius:10px;border:1px solid #304648}
+table{width:100%;border-collapse:collapse;text-align:right;background:#132325;white-space:nowrap}td,th{padding:10px 14px;border-bottom:1px solid #2b3c3e}
+th{position:sticky;top:0;background:#203335;font-size:13px}td:first-child,th:first-child{text-align:left}tr:hover{background:#1b3032}
+td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid #bde58c}.warn{color:#ffcb83}#status{margin:10px 0}
+#summary strong{font-size:23px;display:block}#summary{margin-bottom:20px}footer{margin:24px 0 60px}
+@media(max-width:680px){#scenarios{grid-template-columns:1fr}#scenarios strong{display:inline;font-size:18px;margin-left:10px}#scenarios button{padding:9px}td,th{padding:8px}nav button{font-size:14px;padding:7px}.panel{padding:12px}}
+</style></head>
+<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.109</span></strong>
+<a id="back" href="index.html">Exploration planner</a><button id="save">Export account</button>
+<label class="button">Import account<input type="file" id="load" accept=".json" hidden></label></header>
+<main>
+<section class="hero"><div><div class="tag">Tower • 301 – 350</div><h1>Your climb to 350</h1><small id="source"></small></div>
+<button id="solve">Calculate 30 / 60 / 90 days</button></section>
+<div class="grid" id="summary"></div>
+<div class="panel" id="next"></div>
+<details><summary>Account, costs &amp; production assumptions</summary>
+<div class="grid" id="settings"></div>
+<p>AP and LN yields are total items per use. Craft yield includes bonus output. Mastery applies to production and drops. Stock, trades and daily passive supply give no mastery. TU values the time to receive one mailbox of ingredients.</p>
+<div id="locations"></div><div id="earlier"></div>
+</details>
+<div role="status" id="status"></div>
+<div id="scenarios"></div>
+<nav id="tabs"></nav>
+<section><input type="search" id="search" placeholder="Find an item or place" aria-label="Filter list"><select id="filter" aria-label="Mastery filter"><option>Unfinished</option><option>All items</option><option>Missing counts</option><option>Juice only</option></select><button id="csv">Download table</button></section>
+<p id="note"></p><div class="wrap" id="results"></div>
+<footer><p class="warn">Planning estimates only. Gold covers AP, Large Nets and Pumpkin Juice purchases. Review unpriced work before spending.</p>
+<small>Uses the supplied 301–350 list and the September 2026 Buddy Farm catalog. Expected drops assume Iron Depot, Runecube, unfrozen nets and normal locations. Edit access above. Trades assume unlimited availability at entered prices. Daily figures are averages over the whole climb. No inventory cap, upgrade costs, silver, AK, milestone timing, meal upkeep or playtime constraints. Check actual mastery before applying juice. Changes save in this browser when storage is available. Export a backup before moving files.</small></footer>
+</main>
+<!--private-->
+<script src="vendor/highs/highs.js?v=0.1.109"></script>
+<script src="climb-model.js?v=0.1.109"></script>
+<script src="climb.js?v=0.1.109"></script>
+</body></html>

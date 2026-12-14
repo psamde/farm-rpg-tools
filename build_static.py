@@ -3,6 +3,7 @@ import json
 import re
 from pathlib import Path
 from webapp import Application
+from build_climb import dataset
 ROOT=Path(__file__).parent
 
 def build():
@@ -15,6 +16,13 @@ def build():
     html=re.sub(r'(<span class="appversion"[^>]*>).*?(</span>)',lambda m:m[1]+'v'+version+m[2],html)
     html=re.sub(r'((?:src|href)="[^"?]+\.(?:js|css)\?v=)[^"&]+',lambda m:m[1]+version,html)
     index.write_text(html,encoding='utf8')
+    climb=ROOT/'web/climb.html'
+    page=climb.read_text(encoding='utf8')
+    page=re.sub(r'<title>.*?</title>',f'<title>T350 climb v{version}</title>',page)
+    page=re.sub(r'<span class="appversion">.*?</span>',f'<span class="appversion">v{version}</span>',page)
+    page=re.sub(r'(src="[^"?]+\.js\?v=)[^"]+',lambda m:m[1]+version,page)
+    climb.write_text(page,encoding='utf8')
+    (ROOT/'web/climb-data.json').write_text(json.dumps(dataset(),separators=(',',':')),encoding='utf8')
     c=json.loads((ROOT/'data/catalog.json').read_text(encoding='utf8'))
     app=Application(c)
     try: metadata=app.metadata()

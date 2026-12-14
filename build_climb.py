@@ -1,0 +1,86 @@
+"""Build the public climb dataset or a private, self-contained starter report."""
+import base64
+import csv
+import io
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+WEB = ROOT / 'web'
+
+
+def dataset():
+    c = json.loads((ROOT / 'data/catalog.json').read_text('utf8'))
+    items = c['items']
+    names = {i['name']: k for k, i in items.items()}
+    goals = {}
+    with (ROOT / 't350.csv').open(encoding='utf-8-sig') as f:
+        for row in csv.DictReader(f):
+            k = names[row['item']]
+            goals.setdefault(k, []).append([int(row['floor']), int(row['target'])])
+    assert len(goals) == 114 and sum(map(len, goals.values())) == 130
+    needed = set(goals)
+    for k in goals:
+        needed.update(items[k]['craft_counts'])
+        needed.update(items[k]['raw_materials'])
+    recipes = {k: [items[k]['name'], items[k]['direct_ingredients'], items[k]['type']]
+               for k in sorted(needed, key=int)}
+    routes = []
+    for key, loc in c['locations'].items():
+        if loc['kind'] not in ('explore','fishing') or key in ('explore:11','explore:14','explore:20'):
+            continue
+        rates = {}
+        for s in c['sources'].values():
+            if s.get('location_id') != key or s['kind'] != loc['kind']:
+                continue
+            flags = s['conditions']
+            if flags['runecube'] is False or flags['ironDepot'] is False:
+                continue
+            if loc['kind'] == 'fishing' and (flags['manualFishing'] is not False or flags['frozen']):
+                continue
+            assert s['item_id'] not in rates
+            rates[s['item_id']] = s['drops_per_action']
+        total = sum(rates.values())
+        assert abs(total - (loc['base_drop_rate'] or 1)) < .001, (key,total)
+        drops = {k:v/total for k,v in rates.items() if k in needed}
+        if drops:
+            routes.append([loc['name'], 'AP' if loc['kind']=='explore' else 'LN', drops])
+    return dict(items=recipes, goals=goals, routes=routes)
+
+
+def personal(path):
+    data = dataset()
+    with zipfile.ZipFile(path) as z:
+        def read(name):
+            return z.read('t350_optimizer/data/' + name).decode('utf-8-sig')
+        def rows(name):
+            return csv.DictReader(io.StringIO(read(name + '.csv')))
+        a = json.loads(read('account.json'))
+        progress = {r['item']:int(r['planning_mastery']) for r in rows('mastery_snapshot')
+                    if r['progress_status']=='observed'}
+        prices = {r['item']:float(r['price']) for r in rows('market_seed') if r['unit']=='AP/1000'}
+        state = dict(progress=progress, prices=prices, daily={'Oak':24*a['base_oak_per_hour'],
+                     'Steel Wire':24*a['base_steel_wire_per_hour']}, stock=a['starting_inventory'],
+                     ap=a['ap_gold_per_1000'], ln=a['ln_gold_per_1000'], pj=a['pj_gold_each'],
+                     craft=a['craft_multiplier'], mastery=a['mastery_multiplier'],
+                     drops=a['ap_items_with_chowder'], catches=a['ln_catches_with_sps'],
+                     mailbox=a['mailbox_capacity'], date=a['snapshot_date'], floor=a['current_tower'],
+                     earlier={r['item']:int(r['observed_mastery']) for r in rows('assumed_pre300')})
+    wasm = base64.b64encode((WEB/'vendor/highs/highs.wasm').read_bytes()).decode()
+    payload = json.dumps([data,state,wasm]).replace('<',r'\u003c')
+    html = (WEB/'climb.html').read_text('utf8')
+    import re
+    def inline(m):
+        return '<script>' + (WEB/m[1]).read_text('utf8') + '</script>'
+    html = re.sub(r'<script src="([^"?]+)\?v=[^"]+"></script>',inline,html)
+    html = html.replace('<!--private-->', '<script>window.personal='+payload+'</script>')
+    directory = ROOT/'cache'
+    directory.mkdir(exist_ok=True)
+    (directory/'My T350.html').write_text(html,'utf8')
+    (directory/'T350-account.json').write_text(json.dumps(state,indent=2),'utf8')
+
+
+if __name__ == '__main__':
+    personal(sys.argv[1])
