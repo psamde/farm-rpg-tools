@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {juiceThreshold,climbGoals,solveClimb,farmOutput,petYield,oakLedger}=require('./web/climb-model');
+const {juiceThreshold,climbGoals,solveClimb,farmOutput,petYield,oakLedger,explorationYields,energyDefaults}=require('./web/climb-model');
 const data=require('./web/climb-data.json');
 const base={progress:{},stock:{},daily:{},values:{},prices:{},ownedAP:0,ownedLN:0,ownedPJ:0,
   cap:126,mastery:1.1,craft:1.45,drops:550,catches:550,ap:40,ln:6.88,pj:240,tu:.1,mailbox:1250};
@@ -10,6 +10,15 @@ const prod=farmOutput({...base,farm});
 assert.equal(prod.daily.Oak,211200);
 assert.equal(prod.daily['Steel Wire'],31200);
 assert.equal(prod.daily.Lemon,8580);
+const orchard=farmOutput({...base,farm:{...farm,appleTrees:6000,orangeTrees:6000}});
+assert.equal(orchard.daily.Apple,8580);
+assert.equal(orchard.daily.Orange,8580);
+assert.equal(explorationYields(energyDefaults,1,4/15).rolls,1263);
+const fast=explorationYields({...energyDefaults,neigh:true},80,4/15);
+assert.equal(fast.ciderDrops,900);
+assert(Math.abs(fast.ciderCost-1206)<1e-8);
+assert(Math.abs(fast.tapCost-53.6)<1e-8);
+assert.equal(fast.tapDrops,80*4/15);
 assert.equal(prod.daily.Antler,11000);
 assert(Math.abs(prod.ap-8580*1.45**2/120)<1e-6);
 assert.equal(prod.ln,prod.netLimited);
@@ -43,13 +52,45 @@ for(const target of [100000,1000000]) for(let n=0;n<=126;n++) {
   assert.equal(p.ln,182);
   const full=solveClimb(highs,data,base,60);
   for(const g of full.goals) {
-    const earned=full.actions.filter(a=>['Craft','Grow','Other','AP','LN'].includes(a.kind))
+    const earned=full.actions.filter(a=>['Craft','Grow','Other','AP','LN','Tap','Cider'].includes(a.kind))
       .reduce((n,a)=>n+Math.max(0,a.flows[g.id]||0)*a.q*base.mastery,0);
     assert(earned+1e-3>=g.work,g.name);
   }
   for(const [k,[name]] of Object.entries(data.items)) {
     assert(full.actions.reduce((n,a)=>n+(a.flows[k]||0)*a.q,0)>-0.01,name);
   }
+  // Only 40 apples available. Cider uses all 40, so it cannot also
+  // fund the 1,010 stamina needed to consume it.
+  const mini={
+    items:{1:['Goal',{},'item'],2:['Apple',{},'item'],3:['Orange',{},'item'],
+      4:['Apple Cider',{2:40,3:1},'item'],5:['Orange Juice',{3:6},'item']},
+    goals:{1:[[301,404]]},routes:[['Whispering Creek','AP',{1:1},4/15]]
+  };
+  function staminaRun(energy={},stock={Apple:40,Orange:1}) {
+    return solveClimb(highs,mini,{...base,mastery:1,craft:1,drops:404,cap:0,stock,
+      energy:{wanderer:0,cinnamon:false,ciderPrice:0,ojPrice:0,...energy}},1);
+  }
+  const half=staminaRun({stamina:505});
+  // Fractional batch averages also allow the remaining orange to go to OJ.
+  assert(Math.abs(half.cider-(1105+100/6)/(1610+100/6))<1e-6);
+  assert(Math.abs(half.creek.eaten+40*half.cider-40)<1e-6);
+  assert(Math.abs(half.creek.drunk*6+half.cider-1)<1e-6);
+  assert.equal(staminaRun({stamina:1010}).ap,0);
+  assert.equal(staminaRun({stamina:1010,enabled:false}).ap,1);
+  assert.equal(staminaRun({stamina:1010,ciders:0}).ap,1);
+  const taps=staminaRun({stamina:1000,taps:10,ee:5,ciders:0});
+  assert.equal(taps.taps,10);
+  assert.equal(taps.creek.staminaUsed,50);
+  const oj=staminaRun({stamina:10},{'Apple Cider':1,Orange:60});
+  assert.equal(oj.creek.drunk,10);
+  assert.equal(oj.ap,0);
+  const creek=data.routes.find(r=>r[0]==='Whispering Creek');
+  assert.equal(creek[3],4/15);
+  for(const name of ['Apple','Orange','Lemon','Oak','Blue Gel']) {
+    assert(Object.keys(creek[2]).some(k=>data.items[k][0]===name));
+  }
+  assert(full.creek.staminaUsed>0);
+  assert(full.creek.staminaUsed<=full.creek.eaten*15+full.creek.drunk*100+.01);
   const scenario={...base,farm:{...farm,claimed:300,budget:5,bucks:15,bagPrice:2,bagYield:500,
     rs3:4000,rs5:5000,wishes:40,grab:100},levels:{Seal:10,'Blue Dragon':8,Fox:7},
     noJuice:['Canoe']};

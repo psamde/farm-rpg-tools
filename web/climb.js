@@ -1,6 +1,6 @@
 'use strict';
 const el=id=>document.getElementById(id);
-const fmt=n=>Math.ceil(n-1e-6).toLocaleString('en-US');
+const fmt=n=>(Math.ceil(n-1e-6)||0).toLocaleString('en-US');
 const safe=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 const farmSections=[
   ['Tower rewards','Includes AP, Large Nets and the 3,180 Re’taw from T318 in the aggregate plan. Reserve these for after unlocking their floors. Set 350 to exclude all future rewards.',
@@ -10,7 +10,7 @@ const farmSections=[
    {oak:'Oak / hr',wood:'Wood / hr',board:'Board / hr',hickory:'Hickory hours / day',steel:'Steel / hr',wire:'Steel Wire / hr',straw:'Straw / 10 min',stone:'Stone / 10 min',budget:'Upgrade budget (T silver)'}],
   ['Orchard & Raptor Pen',
    'Use reset antlers before the noon bonus. Forester adds 5, 10, 5 and 10 percentage points. Tree Shaker and the T160 artifact each add 10% at noon. Default bonus values assume all perks. Enter only extra finished drinks and nets here.',
-   {trees:'Lemon trees',forester:'Forester %',shaker:'Tree Shaker %',antlers:'Reset antlers',raptor:'Noon antlers %',apDay:'Extra AP / day',lnDay:'Extra LN / day'}],
+   {trees:'Lemon trees',appleTrees:'Apple trees',orangeTrees:'Orange trees',forester:'Forester %',shaker:'Tree Shaker %',antlers:'Reset antlers',raptor:'Noon antlers %',apDay:'Extra AP / day',lnDay:'Extra LN / day'}],
   ["Re’taw Pail · Borgen Mercantile",
    "Use spendable Bucks and the current price of one Bag of Re’taw. Leave the price blank to disable buying. The catalog range is 10–3,000 per bag. The default uses the minimum. Enter an observed average if known. Each Frozen Chest 01 contributes 10.",
    {bucks:'Bucks available',bagPrice:'Bucks / bag',bagYield:'Re’taw / bag',buckGold:'Gold value / Buck',frozen:'Frozen Chests to open'}],
@@ -19,7 +19,39 @@ const farmSections=[
    {grab:'Grab Bag 04 count',grabYield:'RS04 / bag',presents:'Bag of Presents 01',wishes:'Wishes / day',rs3:'RS03 available',rs5:'RS05 available',spoons:'Spoons reserved'}]
 ];
 const farmDefaults={claimed:300,forester:30,shaker:10,raptor:10,bagYield:10,grabYield:1};
-const maxima={claimed:350,forester:30,shaker:10,raptor:10,hickory:24,bagYield:3000,grabYield:2,cap:126};
+const maxima={claimed:350,forester:30,shaker:10,raptor:10,hickory:24,bagYield:3000,grabYield:2,cap:126,wanderer:33};
+const energyFlags={enabled:'Allow stamina routes',cinnamon:'Cinnamon Sticks',neigh:'Neigh'};
+const energyFields={ee:'Base EE for all zones',wanderer:'Wanderer %',stamina:'Stamina on hand',perDay:'Other stamina / day',
+  taps:'Max manual taps / day',ciders:'Max Ciders / day',ojPrice:'Gold / 1k OJ',ciderPrice:'Gold / 1k Ciders'};
+const precise=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
+function setupEnergy(raw,next) {
+  const e=next.energy={...energyDefaults,...raw.energy};
+  for(const id of Object.keys(energyFields)) {
+    if(id==='ciders'&&e[id]==null) continue;
+    if(!Number.isFinite(e[id])||e[id]<0||e[id]>(maxima[id]??1e12)) throw Error('Invalid '+id);
+  }
+  for(const n of [e.ee,...Object.values(next.effectiveness)]) {
+    if(!Number.isInteger(n)||n<1) throw Error('EE must be a positive whole number.');
+  }
+  el('energyFlags').innerHTML=Object.entries(energyFlags).map(([id,label])=>
+    '<label><input type="checkbox" data-group="flag" data-id="'+id+'" '+(e[id]?'checked':'')+'> '+label+'</label>').join('');
+  el('energyFields').innerHTML=Object.entries(energyFields).map(([id,label])=>
+    '<label>'+label+field(id,e[id],'energy')+'</label>').join('');
+  el('zoneFields').innerHTML=data.routes.filter(([,kind,,rate])=>kind==='AP'&&rate).map(([name])=>
+    '<label>'+safe(name)+field(name,next.effectiveness[name],'effectiveness')+'</label>').join('');
+}
+function previewEnergy() {
+  const [name,,rates,base]=data.routes.find(r=>r[0]==='Whispering Creek');
+  const e=state.energy, ee=state.effectiveness[name]??e.ee;
+  const y=explorationYields(e,ee,base);
+  const batch=Object.fromEntries(Object.entries(rates).map(([id,v])=>[data.items[id][0],v*state.drops*1000]));
+  const lemonade=batch.Lemon*state.craft/6;
+  el('energyPreview').innerHTML='<h2>Expected fruit from 1,000 AP in the Creek</h2><p>'+
+    fmt(batch.Lemon)+' lemons → '+fmt(lemonade)+' Lemonade → up to <b>'+precise(lemonade*state.craft/20)+' AP</b> with bottles and tea. '+
+    fmt(batch.Apple)+' apples and '+fmt(batch.Orange)+' oranges could supply <b>'+fmt(batch.Apple*15+batch.Orange*state.craft/6*100)+
+    ' stamina</b> if all apples are eaten and all oranges become OJ. Fruit used for Cider reduces that amount.</p>'+
+    (e.enabled?'<p>Creek EE '+ee+' · '+y.rolls+' stamina needed to start a Cider. After savings, expect '+precise(y.ciderCost)+' stamina per Cider for '+precise(y.ciderDrops)+' drops. One manual tap averages '+precise(y.tapCost)+' stamina and '+precise(y.tapDrops)+' drops.</p>':'<p>AP only. Stamina routes are off.</p>');
+}
 function setupFarm(raw,next) {
   next.farm={...farmDefaults,...raw.farm};
   // Legacy snapshots stored the two known hourly buildings as daily amounts.
@@ -43,7 +75,7 @@ function setupFarm(raw,next) {
 }
 function previewFarm() {
   const {daily,ap,ln,netWood,netStraw,netLimited}=farmOutput(state);
-  el('farmPreview').innerHTML=['Oak','Wood','Board','Steel','Steel Wire','Straw','Lemon','Antler'].map(name=>
+  el('farmPreview').innerHTML=['Oak','Wood','Board','Steel','Steel Wire','Straw','Lemon','Apple','Orange','Antler'].map(name=>
     '<span>'+name+' <b>'+fmt(daily[name])+'</b>/day</span>').join('')+
     '<small>Daily ingredient ceilings before other uses · '+Math.floor(ap)+' AP from lemons · '+Math.floor(ln)+' LN from antlers, requiring '+fmt(netWood)+' Wood and '+fmt(netStraw)+' Straw. Own Wood and Straw cover '+Math.floor(netLimited)+' LN. Other ingredients and shared drops enter the full solve.</small>';
   el('compareResult').innerHTML='';
@@ -52,21 +84,27 @@ function previewFarm() {
 function upgradeText(p) {
   return Object.entries(p.upgrades).map(([name,n])=>name+' +'+fmt(n)+(name==='Straw'?'/10m':'/h')+(name==='Steel'?' & Wire +'+fmt(n/3)+'/h':'')).join(', ')||'None';
 }
-async function compareFarm() {
+async function compareFarm(energyMode=false) {
   const base=plans[chosen], snapshot=state, slot=chosen;
   if(!base) return;
-  const target=el('compareResult'), button=el('compare');
-  button.disabled=true;
-  const options=[['Selected',{}],['0 PJ Canoe',{noJuice:['Canoe']}],
+  const target=el('compareResult');
+  el('compare').disabled=el('compareEnergy').disabled=true;
+  const options=energyMode?[
+    ['Selected',{}],['Selected · 0 PJ Canoe',{noJuice:['Canoe']}],
+    ...[['AP only',{enabled:false}],['EE 80 + Neigh',{enabled:true,ee:80,neigh:true,cinnamon:true}],
+      ['EE 160 + Neigh',{enabled:true,ee:160,neigh:true,cinnamon:true}]].flatMap(([label,energy])=>
+      [[label,{energy}],[label+' · 0 PJ Canoe',{energy,noJuice:['Canoe']}]])
+  ]:[['Selected',{}],['0 PJ Canoe',{noJuice:['Canoe']}],
     ['0 PJ both',{noJuice:['Canoe','Oak Table']}],
     ['No Hickory',{hickory:0}],['24 h Hickory',{hickory:24}],
     ...[0,1,10,100,500].map(budget=>[budget+'T · 24 h',{budget,hickory:24}]),
     ['500T · 24 h · 0 PJ Canoe',{budget:500,hickory:24,noJuice:['Canoe']}]];
   const cache=new Map(),rows=[];
   try {
-    for(const [label,{noJuice=[],...farm}] of options) {
-      const config={...state,farm:{...state.farm,...farm},noJuice};
-      const key=JSON.stringify([config.farm.hickory||0,config.farm.budget||0,noJuice]);
+    for(const [label,{noJuice=[],energy,...farm}] of options) {
+      const config={...state,farm:{...state.farm,...farm},noJuice,
+        energy:{...state.energy,...energy},effectiveness:energy?.ee?{}:state.effectiveness};
+      const key=JSON.stringify([config.farm.hickory||0,config.farm.budget||0,noJuice,config.energy,config.effectiveness]);
       if(cache.has(key)) continue;
       target.textContent='Calculating '+label+'…';
       await new Promise(resolve=>setTimeout(resolve,25));
@@ -74,22 +112,26 @@ async function compareFarm() {
       const p=rows.length?solveClimb(highs,data,config,base.days):base;
       cache.set(key,p);
       const pj=name=>p.goals.find(g=>g.name===name).pj;
-      const creek=()=>p.actions.find(a=>a.name==='Whispering Creek')?.q||0;
-      rows.push(p.infeasible?[label,'Over limits']:[label,fmt(p.gold),fmt(p.score),pj('Canoe'),pj('Oak Table'),fmt(creek()),p.silver.toFixed(2),upgradeText(p)]);
+      rows.push(p.infeasible?[label,'Over limits']:[label,fmt(p.gold),fmt(p.score),pj('Canoe'),pj('Oak Table'),
+        fmt(p.creek.apBought),fmt(p.creek.apMade),fmt(p.creek.ap),fmt(p.creek.cider),fmt(p.creek.taps),
+        ...(energyMode?[fmt(p.cider),fmt(p.creek.staminaUsed)]:[p.silver.toFixed(2),upgradeText(p)])]);
     }
     const canoe=base.goals?.find(g=>g.name==='Canoe');
     const crafts=canoe?canoe.gap/state.mastery/state.craft:0;
     const total=crafts*100;
-    const headers=['Scenario · '+base.days+'d','Gold','Score','Canoe PJ','Table PJ','Creek AP','Silver T','Base production upgrades'];
+    const headers=['Scenario · '+base.days+'d','Gold','Score','Canoe PJ','Table PJ','All AP bought','All AP made','Creek AP','Creek Cider','Creek taps',
+      ...(energyMode?['All Cider','Stamina spent']:['Silver T','Base production upgrades'])];
     target.innerHTML='<div class="wrap"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
       rows.map(row=>'<tr>'+row.map(v=>'<td>'+safe(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+
       (canoe?'<p>Before pet credit, 0 PJ for Canoe takes '+fmt(crafts)+' crafts, '+fmt(total)+' Oak and '+fmt(crafts*10)+' Blue Gel. Sawmill alone would need '+fmt(total/base.days/farmOutput(state).saw)+' base Oak/hr for Canoe alone. Other recipes also use Oak.</p>':'')+
-      '<small>24 h assumes continuous Hickory without a meal cost. Scroll right for proposed upgrades. Compare the selected plan’s ingredient flows under Oak & Gel.</small>';
+      (energyMode?'<small>EE examples apply the same effectiveness everywhere with Cinnamon Sticks and Neigh. Your tap and Cider limits still apply. The model can spend Creek fruit in other zones. Equal-cost routes can split AP and Cider differently.</small>':
+      '<small>24 h assumes continuous Hickory without a meal cost. Scroll right for proposed upgrades. Compare the selected plan’s ingredient flows under Oak & Gel.</small>');
   } catch(e) {target.textContent=e.message;}
-  finally {button.disabled=false;}
+  finally {el('compare').disabled=el('compareEnergy').disabled=false;}
 }
-el('compare').onclick=compareFarm;
-el('farmSolve').onclick=calculate;
+el('compare').onclick=()=>compareFarm();
+el('compareEnergy').onclick=()=>compareFarm(true);
+el('farmSolve').onclick=el('energySolve').onclick=calculate;
 
 const defaults={
   ap:['Gold / 1k AP',40],ln:['Gold / 1k LN',6.88],pj:['Gold / PJ',240],cap:['PJ limit per item',126],
@@ -100,9 +142,10 @@ const defaults={
 const key=window.personal?'t350-private-'+personal[1].date:'t350-account';
 let data,state,highs,plans=[],chosen=1,tab='Masteries',tableRows;
 function field(id,value,group='settings') {
-  const min=id==='mailbox'?1:['craft','mastery','drops','catches','mailbox','pj','ap','ln'].includes(id)?0.001:0;
-  const step=['cap','ownedPJ','ownedAP','ownedLN','mailbox','claimed'].includes(id)||['progress','earlier','levels','treats','itemCaps'].includes(group)?1:'any';
-  return '<input type="number" aria-label="'+safe(id+' '+group)+'" data-group="'+group+'" data-id="'+safe(id)+'" min="'+min+'" max="'+(maxima[id]??1e12)+'" step="'+step+'" value="'+safe(value??'')+'" placeholder="—" '+(group==='settings'?'required':'')+'>';
+  const min=id==='mailbox'||id==='ee'||group==='effectiveness'?1:['craft','mastery','drops','catches','pj','ap','ln'].includes(id)?0.001:0;
+  const step=['cap','ownedPJ','ownedAP','ownedLN','mailbox','claimed','ee'].includes(id)||['progress','earlier','levels','treats','itemCaps','effectiveness'].includes(group)?1:'any';
+  const required=group==='settings'||(group==='energy'&&id!=='ciders');
+  return '<input type="number" aria-label="'+safe(id+' '+group)+'" data-group="'+group+'" data-id="'+safe(id)+'" min="'+min+'" max="'+(maxima[id]??1e12)+'" step="'+step+'" value="'+safe(value??'')+'" placeholder="—" '+(required?'required':'')+'>';
 }
 function configure(raw) {
   const next={};
@@ -113,16 +156,17 @@ function configure(raw) {
       (['cap','ownedPJ','ownedAP','ownedLN','mailbox'].includes(id)&&!Number.isInteger(n))) throw Error('Invalid '+id);
     next[id]=n;
   }
-  for(const group of ['progress','earlier','daily','stock','prices','values','limits','pets','levels','treats','itemCaps']) {
+  for(const group of ['progress','earlier','daily','stock','prices','values','limits','pets','levels','treats','itemCaps','effectiveness']) {
     next[group]={...raw[group]};
     if(Object.values(next[group]).some(v=>!Number.isFinite(v)||v<0||v>1e12)) throw Error('Invalid '+group);
   }
+  setupEnergy(raw,next);
   setupFarm(raw,next);
   state={...next,disabled:{...raw.disabled},date:raw.date,floor:raw.floor};
   el('settings').innerHTML=Object.entries(defaults).map(([id,[label]])=>'<label>'+label+field(id,state[id])+'</label>').join('');
   el('locations').innerHTML=data.routes.map(([name,kind])=>{
     const loc=name+' '+kind;
-    return '<label><input type="checkbox" data-group="disabled" data-id="'+safe(loc)+'" '+(state.disabled[loc]?'':'checked')+'> '+safe(loc)+'</label> ';
+    return '<label><input type="checkbox" data-group="disabled" data-id="'+safe(loc)+'" '+(state.disabled[loc]?'':'checked')+'> '+safe(name)+' '+(kind==='AP'?'exploration':'LN')+'</label> ';
   }).join('');
   el('earlier').innerHTML=Object.keys(state.earlier).length?'<h2>Before T300 · assumed complete for this plan</h2><div class="grid">'+
     Object.entries(state.earlier).map(([name,n])=>'<label>'+safe(name)+' / 1M'+field(name,n,'earlier')+'</label>').join('')+'</div>':'';
@@ -135,6 +179,7 @@ function invalidate() {
   el('status').textContent='Recalculate after editing. Blank mastery counts are treated as zero.';
   try {localStorage.setItem(key,JSON.stringify(state));} catch {el('status').textContent='Browser storage unavailable. Export your edits to keep them.';}
   previewFarm();
+  previewEnergy();
   summary();
   render();
 }
@@ -157,10 +202,40 @@ function edit(name,group) {
   const value=state[group][name]??'';
   return {value,html:field(name,value,group)};
 }
+function energyTable(plan,matches) {
+  const c=plan.creek;
+  const supplied=c.eaten*15+c.drunk*100;
+  const initial=Math.max(0,c.staminaUsed-supplied);
+  el('note').textContent='Creek drops feed the whole climb. The solver allocates each fruit once. AP bought includes trade payments. Other supply includes farm, pets, rewards, trades and drops from other zones.';
+  const stats=[['Creek AP spent',c.ap],['Creek Cider spent',c.cider],['Creek taps',c.taps],
+    ['All AP crafted',c.apMade],['All AP bought',c.apBought],['All stamina spent',c.staminaUsed]];
+  el('flowNote').innerHTML='<div class="grid">'+stats.map(([label,n])=>'<div><small>'+label+'</small><strong>'+fmt(n)+'</strong></div>').join('')+'</div>'+
+    '<p>Creek lemons could make up to <b>'+precise(c.potentialAP)+' AP</b> with bottles and tea. This potential is already part of the shared supply.</p>'+
+    '<small>Stamina across all zones · '+fmt(c.eaten)+' apples eaten × 15 + '+fmt(c.drunk)+' OJ consumed × 100 + '+fmt(initial)+' from reserves and daily income. Creek used '+fmt(c.creekCost)+'. The plan assumes you have enough to start each Cider and can collect returns between batches.</small>';
+  const rows=[];
+  for(const name of ['Lemon','Lemonade','Iced Tea','Arnold Palmer','Apple','Orange','Orange Juice','Apple Cider','Glass Bottle','Oak','Blue Gel']) {
+    if(!matches(name)) continue;
+    const id=Object.keys(data.items).find(k=>data.items[k][0]===name);
+    const ap=name==='Arnold Palmer';
+    const stock=(state.stock[name]||0)+(ap?state.ownedAP:0);
+    let creek=0,other=0,crafted=0,bought=0,used=0;
+    for(const a of plan.actions) {
+      const n=a.q*((a.flows[id]||0)+(ap?a.flows.AP||0:0));
+      if(n<0) used-=n;
+      else if(a.name==='Whispering Creek') creek+=n;
+      else if(a.kind==='Craft') crafted+=n;
+      else if(a.kind==='Purchase') bought+=n;
+      else other+=n;
+    }
+    rows.push([name,...[creek,stock,other,crafted,bought,used,Math.max(0,stock+creek+other+crafted+bought-used)].map(fmt)]);
+  }
+  table(['Item','Creek drops','On hand','Other supply','Crafted','Gold purchases','Used','Left'],rows);
+}
 function render() {
   const plan=plans[chosen]?.infeasible?null:plans[chosen], goals=plan?.goals||climbGoals(data,state);
   const matches=name=>name.toLowerCase().includes(el('search').value.toLowerCase());
-  el('tabs').innerHTML=['Masteries','Floors','Farm','Oak & Gel','Supplies','Daily work','Routes','Crafts','Shopping'].map(t=>'<button class="'+(tab===t?'active':'')+'">'+t+'</button>').join('');
+  el('flowNote').innerHTML='';
+  el('tabs').innerHTML=['Masteries','Floors','Farm','Creek & stamina','Oak & Gel','Supplies','Daily work','Routes','Crafts','Shopping'].map(t=>'<button class="'+(tab===t?'active':'')+'">'+t+'</button>').join('');
   el('filter').hidden=tab!=='Masteries';
   el('csv').hidden=false;
   const note=t=>el('note').textContent=t;
@@ -177,7 +252,7 @@ function render() {
   if(tab==='Supplies') {
     note('Daily supply adds new production beyond Farm and Pets. Do not duplicate those amounts or AP/LN on hand. Enter AP per 1,000 to allow a trade. Manual prices and limits apply only to Grow and Other work.');
     return table(['Item','Stock','Daily supply','AP / 1k','Manual gold / 1k','Manual limit / day'],Object.entries(data.items).sort((a,b)=>a[1][0].localeCompare(b[1][0])).filter(([,i])=>matches(i[0])).map(([id,[n,recipe]])=>{
-      const manual=!Object.keys(recipe).length&&!data.routes.some(([name,kind,rates])=>!state.disabled[name+' '+kind]&&rates[id]);
+      const manual=!Object.keys(recipe).length&&!['Apple','Orange','Lemon','Antler'].includes(n)&&!data.routes.some(([name,kind,rates])=>!state.disabled[name+' '+kind]&&rates[id]);
       return [n,...['stock','daily','prices'].map(k=>edit(n,k)),...['values','limits'].map(k=>manual?edit(n,k):'—')];
     }));
   }
@@ -187,12 +262,13 @@ function render() {
     return note(plans[chosen]?.infeasible?'This horizon exceeds your limits. Check Supplies or select a longer horizon.':'Calculate the climb to see this plan.');
   }
   const {actions,days}=plan;
+  if(tab==='Creek & stamina') return energyTable(plan,matches);
   const list=kinds=>actions.filter(a=>kinds.includes(a.kind)&&matches(a.name)).sort((a,b)=>b.q-a.q);
   if(tab==='Farm') {
     note('Estimated upgrade spend '+plan.silver.toFixed(3)+'T silver · '+upgradeText(plan)+'. Borgen Bucks used '+fmt(plan.bucks)+'. Amounts show planned use from available sources. Workshop AP and LN include gathered ingredients.');
     const rows=[];
     for(const a of actions) {
-      if(a.kind==='Craft'&&!['Arnold Palmer','Large Net'].includes(a.name)) continue;
+      if(a.kind==='Craft'&&!['Arnold Palmer','Large Net','Orange Juice','Apple Cider','Lemonade'].includes(a.name)) continue;
       if(!['Farm','Pet','Points','Tower','Passive','Upgrade','Borgen','Open','Wish','Craft','Purchase'].includes(a.kind)) continue;
       for(const [k,v] of Object.entries(a.flows)) if(v>0) {
         const name=data.items[k]?.[0]||k;
@@ -219,11 +295,11 @@ function render() {
   }
   if(tab==='Daily work') {
     note('Average pace over '+days+' days. Grow and Other are quantities to source separately. Unpriced tasks are excluded from cost, and may change the best juice choices.');
-    return table(['Task','Source','Per day','Total','Valuation'],list(['Grow','Other','Passive','AP','LN']).map(a=>[a.name,a.kind,fmt(a.q/days),fmt(a.q),['Grow','Other'].includes(a.kind)?(state.values[a.name]?fmt(state.values[a.name]*a.q/1000)+' g':'Unpriced'):'—']));
+    return table(['Task','Source','Per day','Total','Valuation'],list(['Grow','Other','Passive','AP','LN','Tap','Cider','Eat','Drink']).map(a=>[a.name,a.kind,fmt(a.q/days),fmt(a.q),['Grow','Other'].includes(a.kind)?(state.values[a.name]?fmt(state.values[a.name]*a.q/1000)+' g':'Unpriced'):'—']));
   }
   if(tab==='Routes') {
-    note('Each AP or LN produces all listed expected drops together. Only items in the climb recipe tree are shown.');
-    return table(['Location','Use','Total','Per day','Expected drops'],list(['AP','LN']).map(a=>[a.name,a.kind,fmt(a.q),fmt(a.q/days),{html:'<div style="white-space:normal;min-width:260px;text-align:left">'+safe(drops(a))+'</div>',value:drops(a)}]));
+    note('Each row produces the listed drops together. Tap means manual exploration. Stamina is the average cost after perks. Sinking Swamp stays AP-only because its normal drop rate is unavailable.');
+    return table(['Location','Use','Total','Per day','Stamina','Expected drops'],list(['AP','LN','Cider','Tap']).map(a=>[a.name,a.kind,fmt(a.q),fmt(a.q/days),fmt(-(a.flows.stamina||0)*a.q),{html:'<div style="white-space:normal;min-width:260px;text-align:left">'+safe(drops(a))+'</div>',value:drops(a)}]));
   }
   function drops(a) {return Object.entries(a.flows).filter(([,v])=>v>0).map(([k,v])=>data.items[k][0]+' '+fmt(v*a.q)).join(', ');}
   if(tab==='Crafts') {
@@ -237,14 +313,14 @@ function cards() {
   el('comparison').hidden=false;
   el('compareResult').innerHTML='';
   el('scenarios').innerHTML=plans.map((p,i)=>'<button data-idx="'+i+'" class="'+(chosen===i?'active':'')+'">'+p.days+' days'+
-    (p.infeasible?'<strong>Over limits</strong><small>Check daily supply limits</small>':'<strong>'+fmt(p.gold)+' gold</strong><small>'+fmt(p.ap+p.trade)+' AP incl. trades · '+fmt(p.ln)+' LN · '+p.pj+' PJ</small>')+'</button>').join('');
+    (p.infeasible?'<strong>Over limits</strong><small>Check daily supply limits</small>':'<strong>'+fmt(p.gold)+' gold</strong><small>'+fmt(p.creek.apBought)+' AP bought · '+fmt(p.ap+p.trade)+' used incl. trades</small><small>'+fmt(p.cider)+' Cider · '+fmt(p.ln)+' LN · '+p.pj+' PJ</small>')+'</button>').join('');
   render();
 }
 async function calculate() {
   const invalid=document.querySelector('input:invalid');
   if(invalid) {for(let node=invalid.parentElement;node;node=node.parentElement) if(node.tagName==='DETAILS') node.open=true;invalid.reportValidity();return;}
   el('solve').disabled=true;
-  el('farmSolve').disabled=true;
+  el('farmSolve').disabled=el('energySolve').disabled=true;
   try {
     highs ||= await Module(window.personal?{locateFile:()=> 'data:application/wasm;base64,'+personal[2]}:{locateFile:n=>'vendor/highs/'+n});
     const snapshot=state, results=[];
@@ -259,7 +335,7 @@ async function calculate() {
     el('status').textContent='Estimated purchases only. Unpriced work is unlimited until you set limits in Supplies. Select a horizon for details.';
     cards();
   } catch(e) {el('status').textContent='Calculation failed. '+e.message;}
-  finally {el('solve').disabled=el('farmSolve').disabled=false;}
+  finally {el('solve').disabled=el('farmSolve').disabled=el('energySolve').disabled=false;}
 }
 function download(name,text,type) {
   const a=document.createElement('a');
@@ -272,6 +348,7 @@ document.addEventListener('change',e=>{
   if(!input.reportValidity()) {render();return;}
   state={...state};
   if(group==='settings') state[id]=+input.value;
+  else if(group==='flag') state.energy[id]=input.checked;
   else if(group==='disabled') state.disabled[id]=!input.checked;
   else if(input.value==='') delete state[group][id];
   else state[group][id]=+input.value;

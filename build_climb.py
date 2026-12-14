@@ -22,7 +22,8 @@ def dataset():
             goals.setdefault(k, []).append([int(row['floor']), int(row['target'])])
     assert len(goals) == 114 and sum(map(len, goals.values())) == 130
     needed = set(goals)
-    for k in [*goals,names['Arnold Palmer'],names['Large Net']]:
+    consumables = ['Arnold Palmer','Large Net','Orange Juice','Apple Cider']
+    for k in [*goals,*(names[n] for n in consumables)]:
         needed.update(items[k]['craft_counts'])
         needed.update(items[k]['raw_materials'])
     recipes = {k: [items[k]['name'], items[k]['direct_ingredients'], items[k]['type']]
@@ -46,7 +47,8 @@ def dataset():
         assert abs(total - (loc['base_drop_rate'] or 1)) < .001, (key,total)
         drops = {k:v/total for k,v in rates.items() if k in needed}
         if drops:
-            routes.append([loc['name'], 'AP' if loc['kind']=='explore' else 'LN', drops])
+            routes.append([loc['name'], 'AP' if loc['kind']=='explore' else 'LN',
+                           drops,loc['base_drop_rate']])
     pets = {}
     for source in c['sources'].values():
         if source['kind']=='pet' and source['item_id'] in needed:
@@ -56,7 +58,7 @@ def dataset():
     rewards = [[s['details']['level'],s['item_id'],s['details']['itemQuantity']]
                for s in c['sources'].values() if s['kind']=='tower' and
                300 < s['details']['level'] <= 350 and
-               items[s['item_id']]['name'] in ("Re'taw",'Arnold Palmer','Large Net')]
+               items[s['item_id']]['name'] in [*consumables,"Re'taw",'Apple','Orange','Lemon']]
     return dict(items=recipes, goals=goals, routes=routes, rewards=sorted(rewards),
                 pets={k:sorted(v) for k,v in sorted(pets.items())})
 
@@ -72,8 +74,10 @@ def personal(path):
         progress = {r['item']:int(r['planning_mastery']) for r in rows('mastery_snapshot')
                     if r['progress_status']=='observed'}
         prices = {r['item']:float(r['price']) for r in rows('market_seed') if r['unit']=='AP/1000'}
+        gold = {r['item']:float(r['price']) for r in rows('market_seed') if r['unit']=='gold/1000'}
         state = dict(progress=progress, prices=prices, daily={},farm={'oak':a['base_oak_per_hour'],
                      'wire':a['base_steel_wire_per_hour']}, stock=a['starting_inventory'],
+                     energy={'ciderPrice':gold['Apple Cider'],'ojPrice':gold['Orange Juice']},
                      ap=a['ap_gold_per_1000'], ln=a['ln_gold_per_1000'], pj=a['pj_gold_each'],
                      craft=a['craft_multiplier'], mastery=a['mastery_multiplier'],
                      drops=a['ap_items_with_chowder'], catches=a['ln_catches_with_sps'],

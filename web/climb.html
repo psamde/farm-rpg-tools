@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>T350 climb v0.1.110</title>
+<title>T350 climb v0.1.111</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d191b;color:#f1f5ea;font:15px/1.5 system-ui;font-variant-numeric:tabular-nums}
 main,header{width:min(1160px,94%);margin:auto}header,section,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -13,8 +13,12 @@ p,small,th,label,#status{color:#b1c6c3}p{margin:6px 0 16px}small{display:block;f
 .hero{margin:28px 0 16px;justify-content:space-between}.tag{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#bde58c;font-weight:bold}
 .panel,details{padding:18px;border:1px solid #304648;background:#152628;border-radius:14px;margin:14px 0}
 .farmline{display:flex;flex-wrap:wrap;gap:8px 22px;margin:10px 0}.farmline span{white-space:nowrap}
-#production h2{margin-top:20px;font-size:17px}#production summary{font-weight:650}
-#production details{background:#102022}#compareResult{margin-top:12px}
+details h2{margin-top:20px;font-size:17px}details summary{font-weight:650}
+details details{background:#102022}#compareResult{margin-top:12px}
+#energy .line{margin:12px 0}#energy .line label{font-size:15px;color:inherit}
+#flowNote{padding:10px 0 16px}#flowNote:empty{display:none}
+#flowNote .grid>div{background:#192d2e;border-radius:10px;padding:12px}
+#flowNote strong{font-size:20px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(141px,1fr));gap:12px;margin:14px 0}
 .grid input{display:block;width:100%;margin-top:5px;color:white}label{font-size:13px}
 #scenarios{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#scenarios button{text-align:left;padding:16px;background:#172b2c;color:inherit}
@@ -26,7 +30,7 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 #summary strong{font-size:23px;display:block}#summary{margin-bottom:20px}footer{margin:24px 0 60px}
 @media(max-width:680px){#scenarios{grid-template-columns:1fr}#scenarios strong{display:inline;font-size:18px;margin-left:10px}#scenarios button{padding:9px}td,th{padding:8px}nav button{font-size:14px;padding:7px}.panel{padding:12px}}
 </style></head>
-<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.110</span></strong>
+<body><header><strong>psam’s FarmRPG Tools &nbsp; · &nbsp; <span class="appversion">v0.1.111</span></strong>
 <a id="back" href="index.html">Exploration planner</a><button id="save">Export account</button>
 <label class="button">Import account<input type="file" id="load" accept=".json" hidden></label></header>
 <main>
@@ -34,6 +38,15 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 <button id="solve">Calculate 30 / 60 / 90 days</button></section>
 <div class="grid" id="summary"></div>
 <div class="panel" id="next"></div>
+<details id="energy"><summary>Whispering Creek, stamina &amp; Apple Cider</summary>
+<div class="line" id="energyFlags"></div>
+<small>Exploring Effectiveness (EE) is the displayed value after Sprint Shoes. The default applies across standard zones unless overridden below. Wanderer reduces both stamina costs. Neigh saves another 20% on Cider only.</small>
+<div class="grid" id="energyFields"></div>
+<small>Enter only daily stamina you can use beyond fruit, OJ and initial reserves. Manual taps start at zero. Blank Cider limit allows unlimited use. Set a limit or market price to zero to disable that method or purchase. Enter owned fruit, Cider and OJ under Supplies.</small>
+<details><summary>EE by location</summary><div id="zoneFields" class="grid"></div></details>
+<div id="energyPreview"></div>
+<button id="energySolve" class="active">Apply and recalculate</button>
+</details>
 <details id="production"><summary>Farm production, perks &amp; alternative sources</summary>
 <div id="farmFields"></div>
 <details><summary>Pet levels, treats &amp; bonus points</summary>
@@ -53,18 +66,18 @@ td input{width:126px;text-align:right;padding:5px}input:focus{outline:2px solid 
 </details>
 <div role="status" id="status"></div>
 <div id="scenarios"></div>
-<details id="comparison"><summary>Canoe &amp; Oak · compare juice and farm upgrades</summary>
+<details id="comparison"><summary>Canoe &amp; Oak · compare stamina, juice and farm upgrades</summary>
 <p>Recalculate the entire climb for the selected horizon. Each row uses your current inputs with the changes shown. Score includes purchases, trade effort, manual values and Borgen Buck valuations. Silver is a separate spending limit.</p>
-<button id="compare">Compare alternatives</button><div id="compareResult"></div>
+<section><button id="compareEnergy">Compare stamina</button><button id="compare">Compare farm upgrades</button></section><div id="compareResult"></div>
 </details>
 <nav id="tabs"></nav>
 <section><input type="search" id="search" placeholder="Find an item or place" aria-label="Filter list"><select id="filter" aria-label="Mastery filter"><option>Unfinished</option><option>All items</option><option>Missing counts</option><option>Juice only</option></select><button id="csv">Download table</button></section>
-<p id="note"></p><div class="wrap" id="results"></div>
-<footer><p class="warn">Planning estimates only. Gold covers AP, Large Nets and Pumpkin Juice purchases. Review unpriced work before spending.</p>
+<p id="note"></p><div id="flowNote"></div><div class="wrap" id="results"></div>
+<footer><p class="warn">Planning estimates only. Gold covers AP, Large Nets, Pumpkin Juice, Cider and Orange Juice purchases. Review unpriced work before spending.</p>
 <small>Uses the supplied 301–350 list and the September 2026 Buddy Farm catalog. Expected drops assume Iron Depot, Runecube, unfrozen nets and normal locations. Edit access above. Trades assume unlimited availability at entered prices. Daily figures are averages over the whole climb. Upgrade costs use groups of levels and estimated price increases. Check your next upgrade price in game. Inventory limits, Tower silver and AK, milestone timing, meal upkeep and playtime are outside this model. Check actual mastery before applying juice. Changes save in this browser when storage is available. Export a backup before moving files.</small></footer>
 </main>
 <!--private-->
-<script src="vendor/highs/highs.js?v=0.1.110"></script>
-<script src="climb-model.js?v=0.1.110"></script>
-<script src="climb.js?v=0.1.110"></script>
+<script src="vendor/highs/highs.js?v=0.1.111"></script>
+<script src="climb-model.js?v=0.1.111"></script>
+<script src="climb.js?v=0.1.111"></script>
 </body></html>

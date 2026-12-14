@@ -2,9 +2,12 @@
 // separate from finished consumables, which have their own balance rows.
 function farmOutput(s) {
   const f=s.farm||{}, saw=24+1.2*(f.hickory||0);
-  const lemons=Math.floor((f.trees||0)*(1+(f.forester||0)/100));
+  function fruit(trees) {
+    const reset=Math.floor((trees||0)*(1+(f.forester||0)/100));
+    return reset+Math.floor(reset*(f.shaker||0)/100);
+  }
   const antlers=f.antlers||0;
-  const daily={Lemon:lemons+Math.floor(lemons*(f.shaker||0)/100),
+  const daily={Lemon:fruit(f.trees),Apple:fruit(f.appleTrees),Orange:fruit(f.orangeTrees),
     Antler:antlers+Math.floor(antlers*(f.raptor||0)/100),
     Wood:saw*(f.wood||0),Board:saw*(f.board||0),Oak:saw*(f.oak||0),
     Steel:24*(f.steel??3*(f.wire||0)),'Steel Wire':24*(f.wire||0),Straw:144*(f.straw||0),
@@ -14,6 +17,68 @@ function farmOutput(s) {
   return {daily,saw,ap:daily.Lemon*yieldRate**2/120,ln:daily.Antler*yieldRate**2/25,
     netWood,netStraw:2*netWood,netLimited:Math.min(daily.Antler,daily.Wood*yieldRate**2/6,
       daily.Straw*yieldRate**2/12)*yieldRate**2/25};
+}
+const energyDefaults={enabled:true,cinnamon:true,neigh:false,wanderer:33,
+  stamina:0,perDay:0,taps:0,ee:1,ciderPrice:12.5,ojPrice:5};
+
+function explorationYields(energy,ee,baseRate) {
+  const rolls=Math.round((1000+10*ee)*(energy.cinnamon?1.25:1));
+  const cost=1-energy.wanderer/100;
+  return {rolls,ciderDrops:rolls*.4,ciderCost:rolls*cost*(energy.neigh?.8:1),
+    tapDrops:ee*baseRate,tapCost:ee*cost};
+}
+
+// Each fruit is a physical item. Eating an apple, crafting Cider and crafting
+// OJ compete for the same drops as every other recipe in the climb.
+function addExploration(data,s,days,variable,row) {
+  const ids=Object.fromEntries(Object.entries(data.items).map(([k,[name]])=>[name,k]));
+  const e={...energyDefaults,...s.energy};
+  const enabled=e.enabled && ids['Apple Cider'] && ids['Orange Juice'];
+  if(enabled) {
+    row('stamina',-(e.stamina+e.perDay*days));
+    if(e.taps) row('taps',-e.taps*days);
+    if(e.ciders!=null) row('ciders',-e.ciders*days);
+    variable('Eat','Apple',0,null,{[ids.Apple]:-1,stamina:15});
+    variable('Drink','Orange Juice',0,null,{[ids['Orange Juice']]:-1,stamina:100});
+    if(e.ojPrice) variable('Purchase','Orange Juice',e.ojPrice/1000,null,{[ids['Orange Juice']]:1});
+    if(e.ciderPrice) variable('Purchase','Apple Cider',e.ciderPrice/1000,null,{[ids['Apple Cider']]:1});
+  }
+  const gathered=new Set();
+  for (const [name,kind,rates,baseRate] of data.routes) {
+    if (s.disabled?.[name+' '+kind]) continue;
+    function route(method,count,flows) {
+      for (const [k,rate] of Object.entries(rates)) {
+        gathered.add(k);
+        flows[k]=rate*count;
+      }
+      variable(method,name,0.0000001,null,flows,true);
+    }
+    route(kind,kind==='AP'?s.drops:s.catches,{[kind]:-1});
+    // Swamp has no standard drop rate in the catalog.
+    if(!enabled || kind!=='AP' || !baseRate) continue;
+    const y=explorationYields(e,s.effectiveness?.[name]??e.ee,baseRate);
+    if(e.ciders!==0) route('Cider',y.ciderDrops,{[ids['Apple Cider']]:-1,
+      stamina:-y.ciderCost,...(e.ciders!=null?{ciders:-1}:{})});
+    if(e.taps) route('Tap',y.tapDrops,{stamina:-y.tapCost,taps:-1});
+  }
+  return gathered;
+}
+
+function creekReport(data,s,actions) {
+  const creek=actions.filter(a=>a.name==='Whispering Creek');
+  const total=(list,fn)=>list.reduce((n,a)=>n+a.q*fn(a),0);
+  const use=(kind,name)=>total(actions,a=>a.kind===kind&&a.name===name?1:0);
+  const route=kind=>use(kind,'Whispering Creek');
+  const fruit={};
+  for(const [id,[name]] of Object.entries(data.items)) {
+    if(['Apple','Orange','Lemon'].includes(name)) fruit[name]=total(creek,a=>a.flows[id]||0);
+  }
+  const spend=a=>Math.max(0,-(a.flows.stamina||0));
+  return {ap:route('AP'),cider:route('Cider'),taps:route('Tap'),fruit,
+    potentialAP:(fruit.Lemon||0)*s.craft**2/120,
+    creekCost:total(creek,spend),staminaUsed:total(actions,spend),
+    eaten:use('Eat','Apple'),drunk:use('Drink','Orange Juice'),
+    apMade:use('Craft','Arnold Palmer')*s.craft,apBought:use('Purchase','AP')};
 }
 
 function petYield(level,hours=24) {
@@ -135,16 +200,7 @@ function solveClimb(highs, data, s, days) {
   variable('Purchase','AP',s.ap/1000,null,{AP:1});
   variable('Purchase','LN',s.ln/1000,null,{LN:1});
   variable('Purchase','PJ',s.pj,null,{PJ:1});
-  const gathered = new Set();
-  for (const [name,kind,rates] of data.routes) {
-    if (s.disabled?.[name+' '+kind]) continue;
-    const flows = {[kind]:-1};
-    for (const [k,rate] of Object.entries(rates)) {
-      gathered.add(k);
-      flows[k] = rate*(kind==='AP'?s.drops:s.catches);
-    }
-    variable(kind,name,0.0000001,null,flows,true);
-  }
+  const gathered=addExploration(data,s,days,variable,row);
   for (const [k,[name,recipe,type]] of Object.entries(data.items)) {
     if (s.daily[name]) variable('Passive',name,0,s.daily[name]*days,{[k]:1},true);
     if (s.prices[name]) variable('Trade',name,s.tu/s.mailbox,null,{[k]:1,AP:-s.prices[name]/1000});
@@ -152,7 +208,7 @@ function solveClimb(highs, data, s, days) {
       const flows = {[k]:s.craft};
       for (const [i,n] of Object.entries(recipe)) flows[i]=-n;
       variable('Craft',name,0.000000001,null,flows,true);
-    } else if (!gathered.has(k) && !['Lemon','Antler'].includes(name)) {
+    } else if (!gathered.has(k) && !['Apple','Orange','Lemon','Antler'].includes(name)) {
       const limit=s.limits?.[name];
       variable(type==='crop'?'Grow':'Other',name,(s.values[name]||0)/1000+0.00000001,
         limit==null?null:limit*days,{[k]:1},true);
@@ -228,7 +284,9 @@ function solveClimb(highs, data, s, days) {
   const silver=sum('Upgrade',a=>-a.flows.silver*a.q)/1000;
   const bucks=sum('Borgen',a=>a.q*s.farm.bagPrice);
   const score=gold+handling*s.tu+other+bucks*(s.farm?.buckGold||0);
-  return {days,goals,actions,gold,handling,other,score,upgrades,silver,bucks,ap:sum('AP',a=>a.q),ln:sum('LN',a=>a.q),
+  const creek=creekReport(data,s,actions);
+  return {days,goals,actions,gold,handling,other,score,upgrades,silver,bucks,creek,
+    cider:sum('Cider',a=>a.q),taps:sum('Tap',a=>a.q),ap:sum('AP',a=>a.q),ln:sum('LN',a=>a.q),
     trade:sum('Trade',a=>-a.flows.AP*a.q),pj:goals.reduce((n,g)=>n+g.pj,0)};
 }
-if (typeof module!=='undefined') module.exports={juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield};
+if (typeof module!=='undefined') module.exports={juiceThreshold,climbGoals,solveClimb,farmOutput,oakLedger,petYield,energyDefaults,explorationYields};
